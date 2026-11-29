@@ -2,42 +2,95 @@
   {
     "id": "prod_high_protein_atta",
     "name": "Nutrolix Multigrain High Protein Atta 1 kg | 46g Protein in 100g atta",
-    "title": "Nutrolix Multigrain High Protein Atta 1 kg | 46g Protein in 100g atta",
     "tagline": "46g Plant Protein Per 100g • 100% Whole Grain",
-    "category": "High Protein Foods",
+    "category": "Protein Atta",
     "rating": 4.8,
     "reviewCount": 6,
     "reviews": [
-      { "id": "seed_atta_1", "name": "Vikram S.", "rating": 5, "date": "Oct 28, 2026", "text": "The texture and taste are unbelievable. Making phulkas with this high-protein atta is simple and the rotis stay soft for hours.", "verified": true },
-      { "id": "seed_atta_2", "name": "Ananya Mehta", "rating": 5, "date": "Oct 20, 2026", "text": "Verified quality. Checked the lab report QR code on the pack. Genuine 46g protein and zero bloating whatsoever.", "verified": true },
-      { "id": "seed_atta_3", "name": "Karan Verma", "rating": 4, "date": "Oct 14, 2026", "text": "Knead slightly with warm water and let it rest 10 minutes — soft rotis with awesome daily protein intake.", "verified": true },
-      { "id": "seed_atta_4", "name": "Dr. Ritu Sharma", "rating": 5, "date": "Oct 08, 2026", "text": "Recommended to my diabetic and fitness clients. Post-meal sugar levels stayed remarkably steady.", "verified": true },
-      { "id": "seed_atta_5", "name": "Siddharth Rao", "rating": 5, "date": "Oct 02, 2026", "text": "Whole family switched to Nutrolix High Protein Atta. Zero maida feel and rich natural aroma.", "verified": true }
+      {
+        "id": "seed_atta_1",
+        "name": "Vikram S.",
+        "customerName": "Vikram S.",
+        "rating": 5,
+        "date": "Oct 28, 2026",
+        "text": "The texture and taste are unbelievable. Making phulkas with this high-protein atta is simple and the rotis stay soft for hours.",
+        "comment": "The texture and taste are unbelievable. Making phulkas with this high-protein atta is simple and the rotis stay soft for hours.",
+        "verified": true
+      },
+      {
+        "id": "seed_atta_2",
+        "name": "Ananya Mehta",
+        "customerName": "Ananya Mehta",
+        "rating": 5,
+        "date": "Oct 20, 2026",
+        "text": "Verified quality. Checked the lab report QR code on the pack. Genuine 46g protein and zero bloating whatsoever.",
+        "comment": "Verified quality. Checked the lab report QR code on the pack. Genuine 46g protein and zero bloating whatsoever.",
+        "verified": true
+      },
+      {
+        "id": "seed_atta_3",
+        "name": "Karan Verma",
+        "customerName": "Karan Verma",
+        "rating": 4,
+        "date": "Oct 14, 2026",
+        "text": "Knead slightly with warm water and let it rest 10 minutes — soft rotis with awesome daily protein intake.",
+        "comment": "Knead slightly with warm water and let it rest 10 minutes — soft rotis with awesome daily protein intake.",
+        "verified": true
+      },
+      {
+        "id": "seed_atta_4",
+        "name": "Dr. Ritu Sharma",
+        "customerName": "Dr. Ritu Sharma",
+        "rating": 5,
+        "date": "Oct 08, 2026",
+        "text": "Recommended to my diabetic and fitness clients. Post-meal sugar levels stayed remarkably steady.",
+        "comment": "Recommended to my diabetic and fitness clients. Post-meal sugar levels stayed remarkably steady.",
+        "verified": true
+      },
+      {
+        "id": "seed_atta_5",
+        "name": "Siddharth Rao",
+        "customerName": "Siddharth Rao",
+        "rating": 5,
+        "date": "Oct 02, 2026",
+        "text": "Whole family switched to Nutrolix High Protein Atta. Zero maida feel and rich natural aroma.",
+        "comment": "Whole family switched to Nutrolix High Protein Atta. Zero maida feel and rich natural aroma.",
+        "verified": true
+      }
     ],
     "price": 249,
     "mrp": 349,
-    "discountPercent": 22,
+    "discountPercent": 29,
     "isFeatured": true,
     "isBestSeller": true,
     "inStock": true,
-    "stockStatus": "In Stock",
     "stockQuantity": 850,
     "images": [
-      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795024648/nutrolix_catalog/nutrolix_nutrolix_multigrain__mwmfc03v_7309ecca.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795960027/nutrolix_catalog/nutrolix_nutrolix_multigrain__mx1w8h9i_1a5dabb1.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795960055/nutrolix_catalog/nutrolix_nutrolix_high_protei_mx1w92or_be819c90.webp",
       "https://res.cloudinary.com/muy6zdcd/image/upload/v1794417524/nutrolix_catalog/Nutrolix_Multigrain_Atta_400g.png",
-      "https://res.cloudinary.com/muy6zdcd/image/upload/v1794417536/nutrolix_catalog/Nutrolix_High-Protein_Flour_Lab_Report.png"
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1794417536/nutrolix_catalog/Nutrolix_High-Protein_Flour_Lab_Report.png",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795960088/nutrolix_catalog/nutrolix_natural_grains_and_p_mx1w9s0g_225ae044.webp"
     ],
-    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795024648/nutrolix_catalog/nutrolix_nutrolix_multigrain__mwmfc03v_7309ecca.webp",
-    "variantsConfigured": true,
     "variants": [
-      { "size": "1kg", "label": "1kg", "price": 249, "mrp": 349 },
-      { "size": "2kg", "label": "2kg", "price": 399, "mrp": 549 }
+      {
+        "size": "1kg",
+        "label": "1kg",
+        "price": 249,
+        "mrp": 349
+      },
+      {
+        "size": "2kg",
+        "label": "2kg",
+        "price": 399,
+        "mrp": 549
+      }
     ],
     "description": "Nutrolix High Protein Atta is a scientifically formulated, all-natural functional flour crafted for individuals seeking clean muscle support, steady glucose metabolism, and sustained daily stamina. Made from premium non-GMO whole wheat, defatted roasted peanut protein, isolated soy protein, sprouted ragi, and dietary fiber.",
     "keyFeatures": [
       "46g Verified Plant-Based Protein per 100g",
       "12g Dietary Fiber for Gut Health & Satiety",
-      "Ultra-Low Glycemic Index (GI) — Zero Blood Sugar Spikes",
+      "Ultra-Low Glycemic Index (GI) ����� Zero Blood Sugar Spikes",
       "100% Free from Maida, Industrial Emulsifiers & Artificial Additives",
       "Soft, Fluffy & Aromatic Rotis Just Like Traditional Wheat Flour"
     ],
@@ -52,9 +105,26 @@
       "saturatedFat": 0.8,
       "transFat": 0,
       "dietaryFiber": 12.3,
-      "sodium": 65
+      "sodium": 65,
+      "fat": 4.8,
+      "per100g": {
+        "calories": "368 kcal",
+        "protein": "46.2g",
+        "carbs": "31.4g",
+        "fat": "4.8g",
+        "dietaryFiber": "12.3g",
+        "addedSugar": "0g"
+      }
     },
-    "ingredients": "Whole Wheat Grain, Isolated Soy Protein (Non-GMO), Defatted Roasted Groundnut Meal, Sprouted Finger Millet (Ragi), Bengal Gram (Chana) Flour, Milled Flaxseeds, Psyllium Husk (Isabgol).",
+    "ingredients": [
+      "Whole Wheat Grain",
+      "Isolated Soy Protein (Non-GMO)",
+      "Defatted Roasted Groundnut Meal",
+      "Sprouted Finger Millet (Ragi)",
+      "Bengal Gram (Chana) Flour",
+      "Milled Flaxseeds",
+      "Psyllium Husk (Isabgol)."
+    ],
     "benefits": [
       "Builds & Maintains Lean Muscle Mass",
       "Assists in Natural Fat Loss & Extended Hunger Control",
@@ -68,20 +138,54 @@
       "ISO 9001:2015",
       "GMP Certified Facility",
       "NABL Lab Tested"
-    ]
+    ],
+    "title": "Nutrolix Multigrain High Protein Atta 1 kg | 46g Protein in 100g atta",
+    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795960027/nutrolix_catalog/nutrolix_nutrolix_multigrain__mx1w8h9i_1a5dabb1.webp",
+    "variantsConfigured": true,
+    "stockStatus": "In Stock",
+    "subcategory": "",
+    "heroClaim": "46g Plant Protein Per 100g • 100% Whole Grain",
+    "howToUse": "Knead with lukewarm water like regular wheat flour. Allow dough to rest for 10-15 minutes before rolling. Makes delicious, soft phulkas, parathas, and rotis.",
+    "storage": "Store in a cool, dry, and hygienic place. Transfer into an airtight food-grade container after opening."
   },
   {
     "id": "prod_complete_nutri_meal",
     "name": "Nutrolix  Nutri Meal | Complete Nutrition Cereals | 375g",
-    "title": "Nutrolix  Nutri Meal | Complete Nutrition Cereals | 375g",
     "tagline": "20+ Superfoods Daily Nutrition | 18g Protein | High Fiber | Zero Added Sugar",
     "category": "Nutrition Meal",
     "rating": 4.7,
     "reviewCount": 3,
     "reviews": [
-      { "id": "seed_meal_1", "name": "Sneha Kulkarni", "rating": 5, "date": "Oct 25, 2026", "text": "My daily morning breakfast shake now. Clean taste, mixes smoothly in seconds, and keeps me full until lunch.", "verified": true },
-      { "id": "seed_meal_2", "name": "Arjun Nair", "rating": 5, "date": "Oct 18, 2026", "text": "No artificial sweetener aftertaste and gentle on digestion thanks to the enzyme blend.", "verified": true },
-      { "id": "seed_meal_3", "name": "Pooja Deshmukh", "rating": 4, "date": "Oct 11, 2026", "text": "26g plant protein with moringa and ashwagandha in one scoop makes busy mornings effortless.", "verified": true }
+      {
+        "id": "seed_meal_1",
+        "name": "Sneha Kulkarni",
+        "customerName": "Sneha Kulkarni",
+        "rating": 5,
+        "date": "Oct 25, 2026",
+        "text": "My daily morning breakfast shake now. Clean taste, mixes smoothly in seconds, and keeps me full until lunch.",
+        "comment": "My daily morning breakfast shake now. Clean taste, mixes smoothly in seconds, and keeps me full until lunch.",
+        "verified": true
+      },
+      {
+        "id": "seed_meal_2",
+        "name": "Arjun Nair",
+        "customerName": "Arjun Nair",
+        "rating": 5,
+        "date": "Oct 18, 2026",
+        "text": "No artificial sweetener aftertaste and gentle on digestion thanks to the enzyme blend.",
+        "comment": "No artificial sweetener aftertaste and gentle on digestion thanks to the enzyme blend.",
+        "verified": true
+      },
+      {
+        "id": "seed_meal_3",
+        "name": "Pooja Deshmukh",
+        "customerName": "Pooja Deshmukh",
+        "rating": 4,
+        "date": "Oct 11, 2026",
+        "text": "26g plant protein with moringa and ashwagandha in one scoop makes busy mornings effortless.",
+        "comment": "26g plant protein with moringa and ashwagandha in one scoop makes busy mornings effortless.",
+        "verified": true
+      }
     ],
     "price": 249,
     "mrp": 399,
@@ -89,7 +193,6 @@
     "isFeatured": true,
     "isBestSeller": true,
     "inStock": true,
-    "stockStatus": "In Stock",
     "stockQuantity": 620,
     "images": [
       "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805735/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdgn2_d5e3dc35.webp",
@@ -98,8 +201,6 @@
       "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805736/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdi00_6bce1c61.webp",
       "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805738/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdj5k_caf897ae.webp"
     ],
-    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805735/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdgn2_d5e3dc35.webp",
-    "variantsConfigured": true,
     "variants": [],
     "description": "Nutrolix Complete Nutri Meal is an all-in-one nutritional powerhouse designed for busy professionals, fitness enthusiasts, and health-conscious families. Combining 25+ superfoods, organic plant proteins, digestive enzymes, and essential micronutrients.",
     "keyFeatures": [
@@ -110,24 +211,51 @@
       "100% Plant-Based, Dairy-Free, & Effortless to Digest"
     ],
     "nutritionFacts": {
-      "servingSize": "40g",
-      "calories": 156,
-      "protein": 26,
-      "carbs": 8.2,
-      "totalSugar": 1.4,
-      "addedSugar": 0,
-      "fats": 2.2,
-      "saturatedFat": 0.4,
-      "transFat": 0,
-      "dietaryFiber": 5.8,
-      "sodium": 80
+      "servingSize": "100g",
+      "per100g": {
+        "calories": "416 kcal",
+        "protein": "18g",
+        "carbs": "42g",
+        "fat": "4.5g",
+        "dietaryFiber": "12g",
+        "addedSugar": "0g"
+      },
+      "calories": 416,
+      "protein": 18,
+      "carbs": 42,
+      "fats": 4.5,
+      "fat": 4.5,
+      "dietaryFiber": 12,
+      "addedSugar": 0
     },
-    "ingredients": "Organic Pea Protein Isolate, Sprouted Brown Rice Protein, Organic Chia Seed Powder, Golden Flaxseed Meal, Moringa Oleifera Leaf Extract, Organic Spirulina, KSM-66 Ashwagandha Extract, Raw Cacao Powder, Prebiotic Inulin (from Chicory Root), DigeZyme Multi-Enzyme Complex, Stevia Leaf Extract.",
+    "ingredients": [
+      "Barley",
+      "Cashew",
+      "Dates",
+      "Almond",
+      "Fox Nuts (Makhana)",
+      "Flax Seeds",
+      "Pumpkin Seeds",
+      "Corn",
+      "White Sesame",
+      "Black Chana",
+      "Peanut",
+      "Watermelon Seeds",
+      "Fennel",
+      "Sunflower Seeds",
+      "Chia Seeds",
+      "Pearl Millet",
+      "Ragi",
+      "Jowar",
+      "Bajra",
+      "Natural Cocoa",
+      "Rock Salt",
+      "Nutmeg",
+      "Cardamom",
+      "Cinnamon."
+    ],
     "benefits": [
-      "Replenishes Complete Daily Macro & Micronutrient Needs",
-      "Boosts Immune Defense with Natural Adaptogens & Antioxidants",
-      "Promotes Gut Health with Prebiotic Fibers & Enzymes",
-      "Sustained Clean Energy without Afternoon Slumps"
+      "• Provides protein, carbohydrates, fiber and essential nutrition for everyday wellness.\n• Contains 20+ superfood ingredients for diverse nutritional support.\n• 18g Protein to support daily protein intake and muscle maintenance.\n• 12g Dietary Fiber to support healthy digestion.\n• Prebiotic Inulin and DigeZyme Multi-Enzyme Complex for digestive wellness.\n• Moringa, Spirulina and Ashwagandha extracts for plant-based nutritional support.\n• Zero Added Sugar for a clean daily nutrition choice.\n• Helps support sustained daily energy and overall nutritional wellness."
     ],
     "usageInstructions": "Add 1 level scoop (40g) into 250ml chilled water, almond milk, or coconut water. Shake well in a shaker bottle for 30 seconds. Enjoy as a healthy breakfast or post-workout recovery meal.",
     "storageInstructions": "Store tightly sealed in a cool, dry area away from direct sunlight.",
@@ -136,19 +264,54 @@
       "GMP Certified",
       "ISO 22000",
       "Non-GMO Project Verified"
-    ]
+    ],
+    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805735/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdgn2_d5e3dc35.webp",
+    "variantsConfigured": true,
+    "title": "Nutrolix  Nutri Meal | Complete Nutrition Cereals | 375g",
+    "subcategory": "",
+    "stockStatus": "In Stock",
+    "heroClaim": "20+ Superfoods Daily Nutrition | 18g Protein | High Fiber | Zero Added Sugar",
+    "howToUse": "Add 1 level scoop (40g) into 250ml chilled water, almond milk, or coconut water. Shake well in a shaker bottle for 30 seconds. Enjoy as a healthy breakfast or post-workout recovery meal.",
+    "storage": "Store tightly sealed in a cool, dry area away from direct sunlight."
   },
   {
     "id": "prod_premium_talbeenah",
-    "name": "Nutrolix Premium Talbeenah",
-    "tagline": "Ancient Roasted Barley, Almond & Date Superfood Porridge",
-    "category": "Healthy Breakfast",
-    "rating": 5.0,
+    "name": "Nutrolix Premium Talbeenah Drink 375g | 25+ Superfood Blend | 18g Protein | Sunnah Inspired Nutrition Drink | High Fibre | Zero Added Sugar",
+    "tagline": "Ancient Arabian Superfood Breakfast – 25+ Superfood Blend",
+    "category": "Nutrition Meal",
+    "rating": 5,
     "reviewCount": 3,
     "reviews": [
-      { "id": "seed_talb_1", "name": "Farhan Siddiqui", "rating": 5, "date": "Oct 26, 2026", "text": "Authentic slow-roasted barley, dates and almond taste. Very soothing for acidity and morning energy.", "verified": true },
-      { "id": "seed_talb_2", "name": "Zoya Khan", "rating": 5, "date": "Oct 19, 2026", "text": "Ready in 5 minutes with warm milk. Mildly sweet from Arabian dates with zero refined sugar.", "verified": true },
-      { "id": "seed_talb_3", "name": "Imran Qureshi", "rating": 5, "date": "Oct 09, 2026", "text": "Parents love it every morning. Great aroma of cardamom and pure roasted barley.", "verified": true }
+      {
+        "id": "seed_talb_1",
+        "name": "Farhan Siddiqui",
+        "customerName": "Farhan Siddiqui",
+        "rating": 5,
+        "date": "Oct 26, 2026",
+        "text": "Authentic slow-roasted barley, dates and almond taste. Very soothing for acidity and morning energy.",
+        "comment": "Authentic slow-roasted barley, dates and almond taste. Very soothing for acidity and morning energy.",
+        "verified": true
+      },
+      {
+        "id": "seed_talb_2",
+        "name": "Zoya Khan",
+        "customerName": "Zoya Khan",
+        "rating": 5,
+        "date": "Oct 19, 2026",
+        "text": "Ready in 5 minutes with warm milk. Mildly sweet from Arabian dates with zero refined sugar.",
+        "comment": "Ready in 5 minutes with warm milk. Mildly sweet from Arabian dates with zero refined sugar.",
+        "verified": true
+      },
+      {
+        "id": "seed_talb_3",
+        "name": "Imran Qureshi",
+        "customerName": "Imran Qureshi",
+        "rating": 5,
+        "date": "Oct 09, 2026",
+        "text": "Parents love it every morning. Great aroma of cardamom and pure roasted barley.",
+        "comment": "Parents love it every morning. Great aroma of cardamom and pure roasted barley.",
+        "verified": true
+      }
     ],
     "price": 299,
     "mrp": 399,
@@ -158,7 +321,11 @@
     "inStock": true,
     "stockQuantity": 480,
     "images": [
-      "/assets/aistudio/image_6061bdc8.png"
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795959952/nutrolix_catalog/nutrolix_talbeenah_superfood__mx1w6uoo_5d946d5f.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795959949/nutrolix_catalog/nutrolix_talbeenah_superfood__mx1w6sxx_ae89df6b.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795959945/nutrolix_catalog/nutrolix_talbeenah_superfood__mx1w6on4_f428e4ac.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795959947/nutrolix_catalog/nutrolix_talbeenah_superfood__mx1w6rsz_073bca82.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795959954/nutrolix_catalog/nutrolix_talbeenah_superfood__mx1w6wjh_a1674f60.webp"
     ],
     "variants": [],
     "description": "Talbeenah is a revered traditional therapeutic porridge mentioned in prophetic medicine and Ayurvedic texts for soothing the digestive tract, calming the nervous system, and restoring vitality. Prepared by slow-roasting pearl barley grains with crushed California almonds, pure Arabian dates, and green cardamom.",
@@ -171,59 +338,130 @@
     ],
     "nutritionFacts": {
       "servingSize": "50g",
-      "calories": 182,
-      "protein": 6.8,
-      "carbs": 33.5,
+      "calories": 416,
+      "protein": 18,
+      "carbs": 64,
       "totalSugar": 4.5,
       "addedSugar": 0,
-      "fats": 3.2,
+      "fats": 9,
       "saturatedFat": 0.3,
       "transFat": 0,
-      "dietaryFiber": 7.4,
-      "sodium": 15
+      "dietaryFiber": 9,
+      "sodium": 15,
+      "fat": 9,
+      "per100g": {
+        "calories": "416 kcal",
+        "protein": "18g",
+        "carbs": "64g",
+        "fat": "9g",
+        "dietaryFiber": "9g",
+        "addedSugar": "0g"
+      }
     },
-    "ingredients": "Whole Roasted Pearl Barley Flour, California Almond Meal, Arabian Date Powder, Roasted Pistachios, Green Cardamom.",
-    "benefits": [
-      "Soothes Gastric Irritation & Acid Reflux Naturally",
-      "Beta-Glucan Helps Lower LDL Bad Cholesterol",
-      "Natural Dates Provide Gentle, Non-Spiking Morning Energy",
-      "Calms Mental Stress and Restores Feeling of Well-being"
+    "ingredients": [
+      "Barley",
+      "Cashew",
+      "Dates",
+      "Almond",
+      "Fox Nuts",
+      "Flax Seeds",
+      "Pumpkin Seeds",
+      "Corn",
+      "White Sesame",
+      "Black Chana",
+      "Peanut",
+      "Watermelon Seeds",
+      "Fennel",
+      "Sunflower Seeds",
+      "Ragi",
+      "Jowar",
+      "Bajra",
+      "Rock Salt",
+      "Nutmeg",
+      "Cardamom."
     ],
-    "usageInstructions": "Mix 2-3 tablespoons with 200ml hot milk or water. Simmer on low flame for 4-5 minutes while stirring. Serve warm with chopped nuts or honey if desired.",
-    "storageInstructions": "Keep stored in a cool, airtight container away from moisture.",
+    "benefits": [
+      "Provides natural energy for everyday activities",
+      "Contains protein and dietary fibre",
+      "Made with a wholesome blend of grains, nuts, seeds and dates",
+      "Zero added sugar",
+      "Supports a nourishing breakfast routine",
+      "Inspired by traditional Sunnah Talbeenah nutrition."
+    ],
+    "usageInstructions": "Mix 2 tablespoons of Talbeenah powder into 200ml warm or cold milk. Stir well or shake for a smooth consistency. Cook for approximately 2 minutes with milk, stirring continuously. Enjoy warm as a nourishing breakfast.",
+    "storageInstructions": "Store in a cool, dry place away from moisture and direct sunlight. Keep the pouch tightly sealed after every use.",
     "certifications": [
       "FSSAI Licensed",
       "100% Natural",
       "GMP Verified",
       "Lab Certified"
-    ]
+    ],
+    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795959952/nutrolix_catalog/nutrolix_talbeenah_superfood__mx1w6uoo_5d946d5f.webp",
+    "variantsConfigured": true,
+    "stockStatus": "In Stock",
+    "title": "Nutrolix Premium Talbeenah Drink 375g | 25+ Superfood Blend | 18g Protein | Sunnah Inspired Nutrition Drink | High Fibre | Zero Added Sugar",
+    "subcategory": "",
+    "heroClaim": "Ancient Arabian Superfood Breakfast – 25+ Superfood Blend",
+    "howToUse": "Mix 2 tablespoons of Talbeenah powder into 200ml warm or cold milk. Stir well or shake for a smooth consistency. Cook for approximately 2 minutes with milk, stirring continuously. Enjoy warm as a nourishing breakfast.",
+    "storage": "Store in a cool, dry place away from moisture and direct sunlight. Keep the pouch tightly sealed after every use."
   },
   {
     "id": "prod_multi_millet_flakes",
-    "name": "Nutrolix Smart Protein Laddu 250g (12 Pieces) | 10g Plant Protein in Every Laddu | High Protein Healthy Snack | 100% Plant Based Nutrition",
-    "title": "Nutrolix Smart Protein Laddu 250g (12 Pieces) | 10g Plant Protein in Every Laddu | High Protein Healthy Snack | 100% Plant Based Nutrition",
-    "tagline": "Ancient Grains Breakfast Crisp: Ragi, Jowar, Bajra & Quinoa",
-    "category": "Millet Products",
+    "name": "Nutrolix Smart Protein Laddu 250g (9 Pieces) | 10g Plant Protein in Every Laddu | High Protein Healthy Snack | 100% Plant Based Nutrition",
+    "tagline": "10g Protein in Every Laddu – Smart Nutrition, Natural Energy & Wholesome Goodness.",
+    "category": "Protein Snacks",
     "rating": 4.5,
     "reviewCount": 2,
     "reviews": [
-      { "id": "seed_millet_1", "name": "Neha Bansal", "rating": 5, "date": "Oct 22, 2026", "text": "Stays crunchy in cold milk and tastes so much cleaner than sugary cornflakes. Kids finish the whole bowl.", "verified": true },
-      { "id": "seed_millet_2", "name": "Rohan Malhotra", "rating": 4, "date": "Oct 12, 2026", "text": "Ragi, jowar, bajra and quinoa flakes without palm oil. Light and filling breakfast.", "verified": true }
+      {
+        "id": "seed_millet_1",
+        "name": "Neha Bansal",
+        "customerName": "Neha Bansal",
+        "rating": 5,
+        "date": "Oct 22, 2026",
+        "text": "Stays crunchy in cold milk and tastes so much cleaner than sugary cornflakes. Kids finish the whole bowl.",
+        "comment": "Stays crunchy in cold milk and tastes so much cleaner than sugary cornflakes. Kids finish the whole bowl.",
+        "verified": true
+      },
+      {
+        "id": "seed_millet_2",
+        "name": "Rohan Malhotra",
+        "customerName": "Rohan Malhotra",
+        "rating": 4,
+        "date": "Oct 12, 2026",
+        "text": "Ragi, jowar, bajra and quinoa flakes without palm oil. Light and filling breakfast.",
+        "comment": "Ragi, jowar, bajra and quinoa flakes without palm oil. Light and filling breakfast.",
+        "verified": true
+      }
     ],
     "price": 239,
     "mrp": 329,
-    "discountPercent": 24,
+    "discountPercent": 27,
     "isFeatured": false,
     "isBestSeller": false,
     "inStock": true,
-    "stockStatus": "In Stock",
     "stockQuantity": 390,
     "images": [
-      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795110468/nutrolix_catalog/nutrolix_protein_bar_10_mwnufff9_992e41ea.webp"
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795950262/nutrolix_catalog/nutrolix_nutrolix_protein_lad_mx1qf6va_7e06be2c.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795950254/nutrolix_catalog/nutrolix_protein_bar_2_mx1qezzf_9de83c87.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795950255/nutrolix_catalog/nutrolix_protein_bar_6_mx1qf1p4_5702aed1.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795950256/nutrolix_catalog/nutrolix_protein_snacks_prote_mx1qf2he_b1ba8048.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795950257/nutrolix_catalog/nutrolix_protein_snacks_prote_mx1qf3ey_9317a57b.webp"
     ],
-    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795110468/nutrolix_catalog/nutrolix_protein_bar_10_mwnufff9_992e41ea.webp",
-    "variantsConfigured": true,
-    "variants": [],
+    "variants": [
+      {
+        "size": "Pack Of 1",
+        "label": "Pack Of 1",
+        "price": 239,
+        "mrp": 329
+      },
+      {
+        "size": "Pack Of 2",
+        "label": "Pack Of 2",
+        "price": 399,
+        "mrp": 639
+      }
+    ],
     "description": "Crispy, oven-toasted multigrain flakes made from four indigenous Indian super-millets combined with South American quinoa. Lightly sweetened with Kakvi liquid jaggery, offering 3x the calcium of conventional cornflakes without palm oil or preservatives.",
     "keyFeatures": [
       "100% Gluten-Free Millets: Ragi, Jowar, Bajra & Royal Quinoa",
@@ -234,267 +472,65 @@
     ],
     "nutritionFacts": {
       "servingSize": "40g",
-      "calories": 144,
-      "protein": 5.2,
-      "carbs": 27.6,
+      "calories": 440,
+      "protein": 36,
+      "carbs": 56,
       "totalSugar": 3.1,
       "addedSugar": 0,
-      "fats": 1.4,
+      "fats": 7,
       "saturatedFat": 0.2,
       "transFat": 0,
-      "dietaryFiber": 6.1,
-      "sodium": 42
+      "dietaryFiber": 11,
+      "sodium": 42,
+      "fat": 7,
+      "per100g": {
+        "calories": "440 kcal",
+        "protein": "36g",
+        "carbs": "56g",
+        "fat": "7g",
+        "dietaryFiber": "11g",
+        "addedSugar": "0g"
+      }
     },
-    "ingredients": "Whole Finger Millet (Ragi), Sorghum (Jowar), Pearl Millet (Bajra), Quinoa Flakes, Kakvi Raw Jaggery, Pink Himalayan Salt.",
-    "benefits": [
-      "Supports Bone Density with Rich Organic Plant Calcium",
-      "Low Glycemic Release Sustains Concentration & Energy",
-      "High Dietary Fiber Prevents Mid-Morning Snacking",
-      "Heart-Healthy Antioxidants from Traditional Indian Millets"
+    "ingredients": [
+      "Pea Protein Isolate",
+      "Soy Protein Isolate",
+      "Skimmed Milk",
+      "Almonds",
+      "Dates",
+      "Cashews",
+      "Pumpkin Seeds",
+      "Sunflower Seeds",
+      "Chia Seeds",
+      "Sesame Seeds",
+      "Flax Seeds",
+      "Peanut",
+      "Natural Cocoa",
+      "Cardamom",
+      "Cinnamon and other wholesome ingredients."
     ],
-    "usageInstructions": "Pour into a bowl with cold milk, warm oat milk, or Greek yogurt. Top with fresh berries and seeds for a supreme breakfast bowl.",
-    "storageInstructions": "Seal zipper pouch tightly after each pour. Store in a dry pantry.",
+    "benefits": [
+      "10g Protein per Laddu to Support Daily Protein Intake",
+      "Protein-Rich Blend of Plant and Milk Protein",
+      "Made with Nuts, Seeds and Dates",
+      "Zero Added Sugar",
+      "Helps Support Muscle Strength and Everyday Energy",
+      "Convenient Nutritious Snack for Busy Lifestyles."
+    ],
+    "usageInstructions": "Enjoy 1 Laddu as a nutritious breakfast addition, post-workout snack or between-meal energy bite. Ideal for a convenient protein-rich snack during your busy day. Enjoy as part of a balanced diet.",
+    "storageInstructions": "Store in a cool, dry place away from direct sunlight and moisture. Keep the jar tightly closed after every use to maintain freshness and quality.",
     "certifications": [
       "FSSAI Approved",
       "Gluten-Free Lab Tested",
       "ISO Certified"
-    ]
-  },
-  {
-    "id": "prod_sprouted_moong_protein",
-    "name": "Nutrolix Sprouted Moong & Chana Protein Powder",
-    "tagline": "100% Natural Sprouted Legume Super Protein • 32g Protein",
-    "category": "High Protein Foods",
-    "rating": 4.7,
-    "reviewCount": 3,
-    "reviews": [
-      { "id": "seed_moong_1", "name": "Meera Iyer", "rating": 5, "date": "Oct 24, 2026", "text": "Sprouted moong and chana feels super light on the stomach unlike whey. Great in buttermilk with lemon.", "verified": true },
-      { "id": "seed_moong_2", "name": "Kabir Joshi", "rating": 5, "date": "Oct 16, 2026", "text": "32g clean plant protein with zero bloating. Also mix a spoon into paratha dough for extra protein.", "verified": true },
-      { "id": "seed_moong_3", "name": "Tanvi Kapoor", "rating": 4, "date": "Oct 07, 2026", "text": "Roasted jeera and rock salt flavour makes a refreshing post-workout chaas.", "verified": true }
     ],
-    "price": 379,
-    "mrp": 499,
-    "discountPercent": 24,
-    "isFeatured": false,
-    "isBestSeller": true,
-    "inStock": true,
-    "stockQuantity": 510,
-    "images": [
-      "/assets/aistudio/image_6061bdc8.png"
-    ],
-    "variants": [],
-    "description": "Crafted using the age-old bio-activation process of sprouting and gentle solar drying, this powder unlocks maximum protein digestibility, destroys anti-nutrients (phytic acid), and delivers 32g of pure plant protein per 100g.",
-    "keyFeatures": [
-      "Bio-Activated Sprouting Multiplies Vitamin & Mineral Bioavailability",
-      "32g Clean Plant Protein per 100g with Zero Bloating",
-      "Enhanced with Roasted Cumin, Himalayan Rock Salt & Dry Ginger",
-      "Great as a Post-Workout Drink, Sattu Sharbat, or Added to Soups",
-      "100% Vegan, Chemical-Free & Lab Verified"
-    ],
-    "nutritionFacts": {
-      "servingSize": "100g",
-      "calories": 372,
-      "protein": 32.5,
-      "carbs": 48,
-      "totalSugar": 2,
-      "addedSugar": 0,
-      "fats": 4.1,
-      "saturatedFat": 0.6,
-      "transFat": 0,
-      "dietaryFiber": 14.2,
-      "sodium": 120
-    },
-    "ingredients": "Sprouted Green Moong Beans, Roasted Bengal Gram (Chana), Sprouted Fenugreek Seeds, Roasted Cumin, Ginger Powder, Rock Salt.",
-    "benefits": [
-      "Accelerates Muscle Recovery & Repair After Workouts",
-      "Easy Digestion with Zero Gas or Heavy Stomach Sensation",
-      "Naturally High in Iron & Folate for Hemoglobin Support",
-      "Versatile Use in Shakes, Paratha Fillings, and Drinks"
-    ],
-    "usageInstructions": "Mix 2 scoops (30g) in 250ml water or chaas (buttermilk) with a pinch of lemon juice. Stir and consume fresh.",
-    "storageInstructions": "Keep stored in a cool place, tightly covered.",
-    "certifications": [
-      "FSSAI Licensed",
-      "NABL Tested",
-      "GMP Certified"
-    ]
-  },
-  {
-    "id": "prod_cold_pressed_black_seed_oil",
-    "name": "Nutrolix Cold-Pressed Black Seed (Kalonji) Elixir",
-    "tagline": "Virgin Nigella Sativa Oil • High Thymoquinone Active",
-    "category": "Wellness Nutrition",
-    "rating": 4.8,
-    "reviewCount": 5,
-    "reviews": [
-      { "id": "seed_kalonji_1", "name": "Dr. Arvind Rao", "rating": 5, "date": "Oct 27, 2026", "text": "Dark amber glass bottle and genuine peppery aroma of high Thymoquinone virgin cold-pressed kalonji oil.", "verified": true },
-      { "id": "seed_kalonji_2", "name": "Salma Begum", "rating": 5, "date": "Oct 21, 2026", "text": "1 teaspoon every morning with warm water helped noticeably with joint stiffness and seasonal immunity.", "verified": true },
-      { "id": "seed_kalonji_3", "name": "Harish Patel", "rating": 5, "date": "Oct 15, 2026", "text": "100% pure first cold-press with zero dilution. Dropper bottle makes daily dosing clean and easy.", "verified": true },
-      { "id": "seed_kalonji_4", "name": "Nandini Menon", "rating": 5, "date": "Oct 09, 2026", "text": "Used both internally and in hair oil blend — very potent and fresh harvest quality.", "verified": true },
-      { "id": "seed_kalonji_5", "name": "Tariq Ahmed", "rating": 4, "date": "Oct 03, 2026", "text": "Strong authentic Nigella Sativa potency. Sealed leak-proof packaging.", "verified": true }
-    ],
-    "price": 449,
-    "mrp": 599,
-    "discountPercent": 25,
-    "isFeatured": false,
-    "isBestSeller": false,
-    "inStock": true,
-    "stockQuantity": 320,
-    "images": [
-      "/assets/aistudio/image_6061bdc8.png"
-    ],
-    "variants": [],
-    "description": "Cold-pressed from wild-harvested Turkish Nigella Sativa seeds without heat, solvents, or chemicals. Standardized to contain exceptionally high Thymoquinone (TQ > 1.8%), the potent active compound celebrated globally for respiratory, joint, and metabolic wellness.",
-    "keyFeatures": [
-      "100% Pure Virgin First Cold-Pressed Black Seed Oil",
-      "High Thymoquinone Potency (TQ > 1.8% Lab Standardized)",
-      "Dark Amber Glass Bottle with UV Protection Dropper",
-      "Potent Anti-Inflammatory, Antioxidant & Immunity Catalyst",
-      "Zero Mineral Oils, Additives or Diluents"
-    ],
-    "nutritionFacts": {
-      "servingSize": "5ml (1 tsp)",
-      "calories": 42,
-      "protein": 0,
-      "carbs": 0,
-      "totalSugar": 0,
-      "addedSugar": 0,
-      "fats": 4.6,
-      "saturatedFat": 0.6,
-      "transFat": 0,
-      "dietaryFiber": 0,
-      "sodium": 0
-    },
-    "ingredients": "100% Pure Cold-Pressed Nigella Sativa (Kalonji) Seed Oil.",
-    "benefits": [
-      "Supports Bronchial Health & Clear Daily Respiration",
-      "Promotes Joint Flexibility & Natural Inflammation Management",
-      "Nourishes Healthy Hair Follicles and Radiance",
-      "Strengthens Core Cellular Immunity"
-    ],
-    "usageInstructions": "Take 1 teaspoon (5ml) daily with warm water or raw honey on an empty stomach in the morning.",
-    "storageInstructions": "Store in the provided dark amber bottle away from direct heat and light.",
-    "certifications": [
-      "FSSAI Approved",
-      "ISO 9001:2015",
-      "GMP Certified"
-    ]
-  },
-  {
-    "id": "prod_raw_forest_honey_shilajit",
-    "name": "Nutrolix Raw Forest Honey with Shilajit & Ashwagandha",
-    "tagline": "Pure Wild Honey Infused with Himalayan Shilajit & Adaptogens",
-    "category": "Wellness Nutrition",
-    "rating": 5.0,
-    "reviewCount": 3,
-    "reviews": [
-      { "id": "seed_honey_1", "name": "Prashant Hegde", "rating": 5, "date": "Oct 23, 2026", "text": "Thick raw wild honey with real Himalayan Shilajit and Ashwagandha. Noticeable stamina and recovery boost.", "verified": true },
-      { "id": "seed_honey_2", "name": "Devika Singh", "rating": 5, "date": "Oct 17, 2026", "text": "Earthy, pure, and non-sugary. Feels completely different from supermarket commercial honey.", "verified": true },
-      { "id": "seed_honey_3", "name": "Manoj Tiwari", "rating": 5, "date": "Oct 05, 2026", "text": "Great morning tonic with lukewarm water before gym sessions.", "verified": true }
-    ],
-    "price": 499,
-    "mrp": 650,
-    "discountPercent": 23,
-    "isFeatured": true,
-    "isBestSeller": true,
-    "inStock": true,
-    "stockQuantity": 410,
-    "images": [
-      "/assets/aistudio/image_6061bdc8.png"
-    ],
-    "variants": [],
-    "description": "Harvested from wild multi-floral forest hives and kept raw and unpasteurized to preserve active digestive enzymes and pollen. Synergistically infused with purified Grade-A Himalayan Shilajit resin and KSM-66 Ashwagandha for stamina, cognitive sharpness, and daily vigor.",
-    "keyFeatures": [
-      "100% Raw, Unfiltered & Non-Pasteurized Wild Forest Honey",
-      "Fortified with Pure Himalayan Shilajit (84+ Trace Minerals)",
-      "Contains KSM-66 Organic Ashwagandha Extract",
-      "CMR-Tested: 0% Corn Starch, 0% Invert Sugar Syrup Adulteration",
-      "Naturally Boosts Stamina, Endurance & Vital Recovery"
-    ],
-    "nutritionFacts": {
-      "servingSize": "20g",
-      "calories": 64,
-      "protein": 0.2,
-      "carbs": 16.2,
-      "totalSugar": 15.8,
-      "addedSugar": 0,
-      "fats": 0,
-      "saturatedFat": 0,
-      "transFat": 0,
-      "dietaryFiber": 0.1,
-      "sodium": 2
-    },
-    "ingredients": "Raw Forest Honey, Purified Himalayan Shilajit Extract, KSM-66 Ashwagandha Root Extract, Saffron Stigmas.",
-    "benefits": [
-      "Enhances Physical Endurance & Recovery",
-      "Soothes Throat & Bolsters Natural Cold Resistance",
-      "Rich in Bioavailable Fulvic Acid for Cellular Mineral Absorption",
-      "Promotes Deeper Sleep & Stress Relief"
-    ],
-    "usageInstructions": "Consume 1 teaspoon (15g-20g) directly or mixed with lukewarm water/milk twice daily. Do not heat to boiling temperature.",
-    "storageInstructions": "Store at ambient room temperature. Do not refrigerate as raw honey may naturally crystallize.",
-    "certifications": [
-      "FSSAI Licensed",
-      "Purity NABL Lab Certified",
-      "GMP Verified"
-    ]
-  },
-  {
-    "id": "prod_chia_flax_omega_blend",
-    "name": "Nutrolix Organic Chia & Flaxseed Omega Blend",
-    "tagline": "Cold-Milled Raw Seeds • 4500mg Omega-3 ALA Per Serving",
-    "category": "Superfood Blends",
-    "rating": 4.5,
-    "reviewCount": 2,
-    "reviews": [
-      { "id": "seed_chia_1", "name": "Ritu Chatterjee", "rating": 5, "date": "Oct 20, 2026", "text": "Cold-milled flax mixed evenly with whole chia seeds. Easy to sprinkle over oats and curd daily.", "verified": true },
-      { "id": "seed_chia_2", "name": "Gaurav Saxena", "rating": 4, "date": "Oct 10, 2026", "text": "Fresh nutty taste with zero rancid smell. Helps digestion right from the first week.", "verified": true }
-    ],
-    "price": 199,
-    "mrp": 260,
-    "discountPercent": 23,
-    "isFeatured": false,
-    "isBestSeller": false,
-    "inStock": true,
-    "stockQuantity": 490,
-    "images": [
-      "/assets/aistudio/image_6061bdc8.png"
-    ],
-    "variants": [],
-    "description": "A precision 50:50 blend of whole organic black chia seeds and slow cold-milled golden flaxseeds. Rich in heart-healthy Alpha-Linolenic Acid (Omega-3 ALA), lignans, and soluble mucilage fiber for digestion.",
-    "keyFeatures": [
-      "4500mg Plant-Based Omega-3 ALA per 25g Serving",
-      "Cold-Milled Flax Ensures Instant Bioabsorption (No Waste)",
-      "Hydrophilic Mucilage Fiber Promotes Gentle Gut Cleansing",
-      "Zero Additives, Preservatives, or Artificial Anti-Caking Agents",
-      "Perfect Topping for Smoothies, Oatmeal, Atta & Salads"
-    ],
-    "nutritionFacts": {
-      "servingSize": "25g",
-      "calories": 118,
-      "protein": 4.8,
-      "carbs": 8.6,
-      "totalSugar": 0.4,
-      "addedSugar": 0,
-      "fats": 8.2,
-      "saturatedFat": 0.8,
-      "transFat": 0,
-      "dietaryFiber": 7.9,
-      "sodium": 8
-    },
-    "ingredients": "Organic Raw Black Chia Seeds (Salvia hispanica), Cold-Milled Golden Flaxseeds (Linum usitatissimum).",
-    "benefits": [
-      "Supports Cardiovascular Wellness & Balanced Blood Lipids",
-      "Aids Healthy Daily Bowel Movement & Eliminates Sluggishness",
-      "Helps Maintain Supple Skin & Joint Lubrication",
-      "High Satiety Keeps You Full for Hours"
-    ],
-    "usageInstructions": "Sprinkle 1-2 tablespoons onto morning yogurt, porridge, or blend directly into your Nutrolix protein shake.",
-    "storageInstructions": "Keep refrigerated or in a cool dry cabinet after opening.",
-    "certifications": [
-      "Certified Organic",
-      "FSSAI Approved",
-      "GMP Certified"
-    ]
+    "title": "Nutrolix Smart Protein Laddu 250g (9 Pieces) | 10g Plant Protein in Every Laddu | High Protein Healthy Snack | 100% Plant Based Nutrition",
+    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795950262/nutrolix_catalog/nutrolix_nutrolix_protein_lad_mx1qf6va_7e06be2c.webp",
+    "variantsConfigured": true,
+    "stockStatus": "In Stock",
+    "subcategory": "",
+    "heroClaim": "10g Protein in Every Laddu – Smart Nutrition, Natural Energy & Wholesome Goodness.",
+    "howToUse": "Enjoy 1 Laddu as a nutritious breakfast addition, post-workout snack or between-meal energy bite. Ideal for a convenient protein-rich snack during your busy day. Enjoy as part of a balanced diet.",
+    "storage": "Store in a cool, dry place away from direct sunlight and moisture. Keep the jar tightly closed after every use to maintain freshness and quality."
   }
 ]

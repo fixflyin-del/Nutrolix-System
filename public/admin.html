@@ -2883,6 +2883,11 @@
     // Packaged Products Catalog (Instant 0ms in-memory + network sync)
     window.packagedProducts = [];
 
+    window.adminFreshUrl = function(url) {
+      const sep = String(url).includes('?') ? '&' : '?';
+      return `${url}${sep}fresh=1&_t=${Date.now()}`;
+    };
+
     window.loadPackagedProducts = async function() {
       // 1. Instant 0ms Render from localStorage or in-memory nutrolix-data.js
       if (!window.packagedProducts || window.packagedProducts.length === 0) {
@@ -2900,21 +2905,22 @@
       if (badge && window.packagedProducts) badge.innerText = window.packagedProducts.length;
       window.renderPackagedProductsTable();
 
-      // 2. Background Sync (always uncached from live Firestore API)
+      // 2. Authoritative Live Sync (always bypasses Vercel Edge CDN & server RAM cache)
       try {
-        let res;
         const host = window.NUTROLIX_API_HOST || "";
-        try {
-          res = await fetch(host + "/api/nutrition-products", { cache: "no-store" });
-        } catch(_) {}
-        if (!res || !res.ok) {
-          res = await fetch(host + "/data/nutrition_products.json", { cache: "no-store" });
-        }
+        const res = await fetch(window.adminFreshUrl(host + "/api/nutrition-products"), { cache: "no-store" });
         if (res && res.ok) {
+          const catalogSource = String(res.headers.get('X-Nutrolix-Catalog-Source') || '').trim().toLowerCase();
           const data = await res.json();
           if (Array.isArray(data)) {
+            if (catalogSource === 'fallback' && Array.isArray(window.packagedProducts) && window.packagedProducts.length > 0) {
+              console.warn('Skipped static fallback overwrite in Admin Packaged Products');
+              return;
+            }
             window.packagedProducts = data;
-            try { localStorage.setItem('nutrolix_products', JSON.stringify(data)); } catch (_) {}
+            if (catalogSource !== 'fallback') {
+              try { localStorage.setItem('nutrolix_products', JSON.stringify(data)); } catch (_) {}
+            }
             if (badge) badge.innerText = window.packagedProducts.length;
             window.renderPackagedProductsTable();
           }
@@ -3362,15 +3368,12 @@
         }
       };
 
-      // Immediate local state update so admin & user app see it instantly
-      window.packagedProducts = window.packagedProducts || [];
-      const pIdx = window.packagedProducts.findIndex(p => p.id === payload.id);
-      if (pIdx >= 0) window.packagedProducts[pIdx] = { ...window.packagedProducts[pIdx], ...payload };
-      else window.packagedProducts.unshift(payload);
-      try {
-        localStorage.setItem('nutrolix_products', JSON.stringify(window.packagedProducts));
-      } catch (_) {}
-      if (typeof window.renderPackagedProductsTable === 'function') window.renderPackagedProductsTable();
+      if (window.__pkgMutationBusy) {
+        window.showAdminNotification('Please wait, previous product change is still saving...', 'error');
+        return;
+      }
+      window.__pkgMutationBusy = true;
+      const prevProductsSnapshot = Array.isArray(window.packagedProducts) ? [...window.packagedProducts] : [];
 
       try {
         const btn = document.getElementById('savePkgBtn');
@@ -3382,37 +3385,84 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        window.setAdminProgress('pkgSaveProgressWrap', 75, 'Syncing live store...');
+        window.setAdminProgress('pkgSaveProgressWrap', 75, 'Verifying cloud database save...');
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || (data && data.success === false)) {
+        if (!res.ok || !data || data.success === false) {
           throw new Error((data && data.error) || `Server error (${res.status})`);
         }
-        await window.loadPackagedProducts();
-        window.setAdminProgress('pkgSaveProgressWrap', 100, '✓ Product published!', 'done');
+        if (Array.isArray(data.products)) {
+          window.packagedProducts = data.products;
+          try { localStorage.setItem('nutrolix_products', JSON.stringify(data.products)); } catch (_) {}
+          const badge = document.getElementById('packagedCountBadge');
+          if (badge) badge.innerText = window.packagedProducts.length;
+          if (typeof window.renderPackagedProductsTable === 'function') window.renderPackagedProductsTable();
+        } else {
+          await window.loadPackagedProducts();
+        }
+        window.setAdminProgress('pkgSaveProgressWrap', 100, '✓ Product published to cloud!', 'done');
         await new Promise(r => setTimeout(r, 250));
         window.setAdminProgress('pkgSaveProgressWrap', 0, '', 'hide');
         window.closeModal('packagedProductModal');
         window.showAdminNotification('✓ Product saved & published live!');
       } catch (err) {
+        window.packagedProducts = prevProductsSnapshot;
+        if (typeof window.renderPackagedProductsTable === 'function') window.renderPackagedProductsTable();
         window.setAdminProgress('pkgSaveProgressWrap', 100, 'Save failed: ' + err.message, 'error');
         window.showAdminNotification('Product save failed: ' + err.message, 'error');
       } finally {
+        window.__pkgMutationBusy = false;
         const btn = document.getElementById('savePkgBtn');
         if (btn) { btn.disabled = false; btn.innerText = 'Save Product'; }
       }
     };
 
     window.deletePackagedProduct = async function(id) {
+      if (window.__pkgMutationBusy) {
+        window.showAdminNotification('Please wait for the previous delete/save to finish...', 'error');
+        return;
+      }
       if (!confirm('Are you sure you want to delete this product from the packaged store?')) return;
-      window.packagedProducts = (window.packagedProducts || []).filter(p => p.id !== id);
-      try { localStorage.setItem('nutrolix_products', JSON.stringify(window.packagedProducts)); } catch (_) {}
+      window.__pkgMutationBusy = true;
+      const prevProductsSnapshot = Array.isArray(window.packagedProducts) ? [...window.packagedProducts] : [];
+      const badge = document.getElementById('packagedCountBadge');
+
+      window.packagedProducts = prevProductsSnapshot.filter(p => String(p.id) !== String(id));
+      if (badge) badge.innerText = window.packagedProducts.length;
       if (typeof window.renderPackagedProductsTable === 'function') window.renderPackagedProductsTable();
 
       try {
         const host = window.NUTROLIX_API_HOST || '';
-        await fetch(host + `/api/nutrition-products?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-        await window.loadPackagedProducts();
-      } catch (_) {}
+        const res = await fetch(host + `/api/nutrition-products?id=${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          cache: 'no-store'
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data || data.success === false) {
+          throw new Error((data && data.error) || `Delete failed (${res.status})`);
+        }
+        if (Array.isArray(data.products)) {
+          window.packagedProducts = data.products;
+          try { localStorage.setItem('nutrolix_products', JSON.stringify(data.products)); } catch (_) {}
+          if (badge) badge.innerText = window.packagedProducts.length;
+          if (typeof window.renderPackagedProductsTable === 'function') window.renderPackagedProductsTable();
+        } else {
+          try { localStorage.setItem('nutrolix_products', JSON.stringify(window.packagedProducts)); } catch (_) {}
+          await window.loadPackagedProducts();
+        }
+        if (typeof window.showAdminNotification === 'function') {
+          window.showAdminNotification('✓ Product permanently deleted!');
+        }
+      } catch (err) {
+        window.packagedProducts = prevProductsSnapshot;
+        try { localStorage.setItem('nutrolix_products', JSON.stringify(prevProductsSnapshot)); } catch (_) {}
+        if (badge) badge.innerText = window.packagedProducts.length;
+        if (typeof window.renderPackagedProductsTable === 'function') window.renderPackagedProductsTable();
+        if (typeof window.showAdminNotification === 'function') {
+          window.showAdminNotification('Delete failed: ' + err.message, 'error');
+        }
+      } finally {
+        window.__pkgMutationBusy = false;
+      }
     };
 
     // -------------------------------------------------------------
@@ -5496,7 +5546,7 @@
       // 2. Background sync (no-store)
       try {
         const host = window.NUTROLIX_API_HOST || '';
-        const res = await fetch(host + '/api/food-categories', { cache: 'no-store' });
+        const res = await fetch(window.adminFreshUrl(host + '/api/food-categories'), { cache: 'no-store' });
         if (res && res.ok) {
           const data = await res.json();
           if (Array.isArray(data) && data.length) {
@@ -5677,26 +5727,27 @@
       window.renderFoodMenuTable();
       window.loadFoodCategoriesAdmin();
 
-      // 2. Background Sync (always no-store)
+      // 2. Authoritative Live Sync (always bypasses Vercel Edge CDN & server RAM cache)
       try {
-        let res;
         const host = window.NUTROLIX_API_HOST || "";
-        try {
-          res = await fetch(host + "/api/food-menu", { cache: "no-store" });
-        } catch(_) {}
-        if (!res || !res.ok) {
-          try { res = await fetch(host + "/data/healthy_food_menu.json", { cache: "no-store" }); } catch(_) {}
-        }
+        const res = await fetch(window.adminFreshUrl(host + "/api/food-menu"), { cache: "no-store" });
         if (res && res.ok) {
+          const catalogSource = String(res.headers.get('X-Nutrolix-Catalog-Source') || '').trim().toLowerCase();
           const ct = res.headers.get('content-type') || '';
           if (ct.includes('application/json')) {
             const data = await res.json();
             if (Array.isArray(data)) {
+              if (catalogSource === 'fallback' && Array.isArray(window.healthyMeals) && window.healthyMeals.length > 0) {
+                console.warn('Skipped static fallback overwrite in Admin Food Menu');
+                return;
+              }
               window.healthyMeals = data;
-              try {
-                localStorage.setItem('nutrolix_healthy_food_menu', JSON.stringify(data));
-                localStorage.setItem('nutrolix_healthy_food', JSON.stringify(data));
-              } catch (_) {}
+              if (catalogSource !== 'fallback') {
+                try {
+                  localStorage.setItem('nutrolix_healthy_food_menu', JSON.stringify(data));
+                  localStorage.setItem('nutrolix_healthy_food', JSON.stringify(data));
+                } catch (_) {}
+              }
               if (badge) badge.innerText = data.length;
               window.renderFoodMenuTable();
               window.renderHealthyFoodCategories();
@@ -6348,20 +6399,59 @@
     };
 
     window.deleteHealthyMeal = async function(id) {
+      if (window.__foodMutationBusy) {
+        window.showAdminNotification('Please wait for the previous meal delete/save to finish...', 'error');
+        return;
+      }
       if (!confirm('Are you sure you want to delete this healthy meal?')) return;
-      window.healthyMeals = (window.healthyMeals || []).filter(m => m.id !== id);
-      try { localStorage.setItem('nutrolix_healthy_food', JSON.stringify(window.healthyMeals)); } catch (_) {}
+      window.__foodMutationBusy = true;
+      const prevMealsSnapshot = Array.isArray(window.healthyMeals) ? [...window.healthyMeals] : [];
+      const badge = document.getElementById('foodMenuCountBadge');
+
+      window.healthyMeals = prevMealsSnapshot.filter(m => String(m.id) !== String(id));
+      if (badge) badge.innerText = window.healthyMeals.length;
       if (typeof window.renderFoodMenuTable === 'function') window.renderFoodMenuTable();
 
       try {
         const host = window.NUTROLIX_API_HOST || '';
-        await fetch(host + '/api/food-menu/delete', {
+        const res = await fetch(host + '/api/food-menu/delete', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id })
+          body: JSON.stringify({ id }),
+          cache: 'no-store'
         });
-        await window.loadFoodMenuAdmin();
-      } catch (_) {}
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data || data.success === false) {
+          throw new Error((data && data.error) || `Delete failed (${res.status})`);
+        }
+        if (Array.isArray(data.meals)) {
+          window.healthyMeals = data.meals;
+          try {
+            localStorage.setItem('nutrolix_healthy_food', JSON.stringify(data.meals));
+            localStorage.setItem('nutrolix_healthy_food_menu', JSON.stringify(data.meals));
+          } catch (_) {}
+          if (badge) badge.innerText = window.healthyMeals.length;
+          if (typeof window.renderFoodMenuTable === 'function') window.renderFoodMenuTable();
+        } else {
+          await window.loadFoodMenuAdmin();
+        }
+        if (typeof window.showAdminNotification === 'function') {
+          window.showAdminNotification('✓ Healthy meal permanently deleted!');
+        }
+      } catch (err) {
+        window.healthyMeals = prevMealsSnapshot;
+        try {
+          localStorage.setItem('nutrolix_healthy_food', JSON.stringify(prevMealsSnapshot));
+          localStorage.setItem('nutrolix_healthy_food_menu', JSON.stringify(prevMealsSnapshot));
+        } catch (_) {}
+        if (badge) badge.innerText = window.healthyMeals.length;
+        if (typeof window.renderFoodMenuTable === 'function') window.renderFoodMenuTable();
+        if (typeof window.showAdminNotification === 'function') {
+          window.showAdminNotification('Delete failed: ' + err.message, 'error');
+        }
+      } finally {
+        window.__foodMutationBusy = false;
+      }
     };
 
     // -------------------------------------------------------------
@@ -6754,7 +6844,7 @@
       // 2. Background Sync (no-store)
       try {
         const host = window.NUTROLIX_API_HOST || '';
-        let res = await fetch(host + '/api/video-reviews', { cache: 'no-store' });
+        let res = await fetch(window.adminFreshUrl(host + '/api/video-reviews'), { cache: 'no-store' });
         if (!res || !res.ok) res = await fetch(host + '/data/video_reviews.json', { cache: 'no-store' });
         if (res && res.ok) {
           const data = await res.json();
@@ -6916,7 +7006,7 @@
         let res;
         const host = window.NUTROLIX_API_HOST || "";
         try {
-          res = await fetch(host + "/api/blogs", { cache: "no-store" });
+          res = await fetch(window.adminFreshUrl(host + "/api/blogs"), { cache: "no-store" });
         } catch(_) {}
         if (!res || !res.ok) {
           res = await fetch(host + "/data/blogs.json", { cache: "no-store" });
@@ -7218,7 +7308,7 @@
 
       try {
         const host = window.NUTROLIX_API_HOST || '';
-        const res = await fetch(host + '/api/google-reviews', { cache: 'no-store' });
+        const res = await fetch(window.adminFreshUrl(host + '/api/google-reviews'), { cache: 'no-store' });
         if (res && res.ok) {
           const data = await res.json();
           const serverRevs = Array.isArray(data && data.featuredReviews)
@@ -7360,7 +7450,7 @@
 
       try {
         const host = window.NUTROLIX_API_HOST || '';
-        const res = await fetch(host + '/api/hero-products', { cache: 'no-store' });
+        const res = await fetch(window.adminFreshUrl(host + '/api/hero-products'), { cache: 'no-store' });
         if (res && res.ok) {
           const raw = await res.json();
           const hero = (raw && raw.heroProducts) ? raw.heroProducts : raw;
@@ -7663,7 +7753,7 @@
       window.renderBannersList();
       try {
         const host = window.NUTROLIX_API_HOST || "";
-        const res = await fetch(host + "/api/banners", { cache: "no-store" });
+        const res = await fetch(window.adminFreshUrl(host + "/api/banners"), { cache: "no-store" });
         if (res && res.ok) {
           const data = await res.json();
           const arr = Array.isArray(data) ? data : (Array.isArray(data && data.banners) ? data.banners : null);
@@ -8165,8 +8255,8 @@
       try {
         const host = window.NUTROLIX_API_HOST || "";
         const [sRes, cRes] = await Promise.all([
-          fetch(host + "/api/store-settings", { cache: "no-store" }).catch(() => null),
-          fetch(host + "/api/coupons", { cache: "no-store" }).catch(() => null)
+          fetch(window.adminFreshUrl(host + "/api/store-settings"), { cache: "no-store" }).catch(() => null),
+          fetch(window.adminFreshUrl(host + "/api/coupons"), { cache: "no-store" }).catch(() => null)
         ]);
         if (sRes && sRes.ok) {
           const sData = await sRes.json().catch(() => null);

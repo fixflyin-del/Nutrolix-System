@@ -253,12 +253,12 @@ function invalidateUserNotifCache(uid) {
 
 function getStorefrontCacheHeaders(parsedUrl) {
   const q = (parsedUrl && parsedUrl.query) || {};
-  const bypass = String(q.fresh || q.admin || q.nocache || '') === '1';
+  const bypass = String(q.fresh || q.admin || q.nocache || '') === '1' || Boolean(q._t);
   if (bypass) return NO_STORE_JSON_HEADERS;
   return {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
-    'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=300'
+    'Cache-Control': 'public, max-age=0, s-maxage=15, stale-while-revalidate=30'
   };
 }
 const RESET_STATE_MEM_CACHE = { epoch: null, ts: 0 };
@@ -445,19 +445,48 @@ async function writeCatalogDocAndLocal(docKey, localFile, value) {
       }).catch(() => {});
     }
   }
+
+  const requireCloudWrite = Boolean(
+    process.env.VERCEL ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON ||
+    process.env.FIREBASE_PRIVATE_KEY ||
+    process.env.GOOGLE_APPLICATION_CREDENTIALS
+  );
+  const payload = {
+    key: docKey,
+    dataJson: JSON.stringify(cleanValue),
+    updatedAt: new Date().toISOString(),
+    updatedAtMillis: Date.now()
+  };
+
+  let fsRes = { anySuccess: false };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 300));
+      fsRes = await nutrolixCore.firestorePatchBothDbs(`catalogStore/${docKey}`, payload);
+      if (fsRes && fsRes.anySuccess) break;
+    } catch (_) {
+      fsRes = { anySuccess: false };
+    }
+  }
+
+  if (requireCloudWrite && !(fsRes && fsRes.anySuccess)) {
+    const err = new Error(
+      nutrolixCore.isFirestoreQuotaExhausted()
+        ? 'Database daily quota is currently reached. Change was NOT saved to cloud — please retry later.'
+        : 'Could not save changes to live cloud database. Please retry.'
+    );
+    err.statusCode = 503;
+    err.code = nutrolixCore.isFirestoreQuotaExhausted() ? 'FIRESTORE_QUOTA_EXCEEDED' : 'CATALOG_WRITE_FAILED';
+    throw err;
+  }
+
   CATALOG_MEM_CACHE.delete(docKey);
   CATALOG_LKG_CACHE.set(docKey, cleanValue);
   writeLkgToDisk(docKey, cleanValue);
   safeWriteJson(localFile, cleanValue);
-  try {
-    await nutrolixCore.firestorePatchBothDbs(`catalogStore/${docKey}`, {
-      key: docKey,
-      dataJson: JSON.stringify(cleanValue),
-      updatedAt: new Date().toISOString(),
-      updatedAtMillis: Date.now()
-    });
-  } catch (_) {}
   CATALOG_MEM_CACHE.set(docKey, { val: cleanValue, ts: Date.now() });
+  return { persistedToCloud: Boolean(fsRes && fsRes.anySuccess), data: cleanValue };
 }
 
 const DEFAULT_SAMPLE_IMAGE_URL = '/assets/aistudio/image_6061bdc8.png';
@@ -1010,9 +1039,9 @@ const DEFAULT_APP10_COUPON = {
   status: 'Active'
 };
 
-async function getAuthoritativeAdminCoupons() {
+async function getAuthoritativeAdminCoupons(opts = {}) {
   const couponsFile = path.join(PUBLIC_DIR, 'data', 'store_coupons.json');
-  const raw = await readCatalogDocOrFallback('store_coupons', couponsFile, []);
+  const raw = await readCatalogDocOrFallback('store_coupons', couponsFile, [], opts);
   const normalized = Array.isArray(raw) ? raw.map(normalizeStoreCouponRecord).filter(Boolean) : [];
   // Ensure APP10 (App-Exclusive 10% OFF) is always available for Nutrolix Android App orders
   // unless Admin has explicitly configured or disabled APP10 in Admin Panel.
@@ -2859,7 +2888,8 @@ const server = http.createServer(async (req, res) => {
     };
 
     if (req.method === 'GET') {
-      const rawHero = await readCatalogDocOrFallback('hero_products', heroFile, defaultHero);
+      const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
+      const rawHero = await readCatalogDocOrFallback('hero_products', heroFile, defaultHero, { forceFresh });
       const data = normalizeHeroMedia(rawHero);
       res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
       res.end(JSON.stringify({ success: true, heroProducts: data }));
@@ -2874,7 +2904,7 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(200, NO_STORE_JSON_HEADERS);
           res.end(JSON.stringify({ success: true, heroProducts: payload }));
         } catch (err) {
-          res.writeHead(400, NO_STORE_JSON_HEADERS);
+          res.writeHead(err.statusCode || 400, NO_STORE_JSON_HEADERS);
           res.end(JSON.stringify({ error: err.message }));
         }
       });
@@ -2885,7 +2915,8 @@ const server = http.createServer(async (req, res) => {
   if (reqPath === '/api/banners') {
     const bannersFile = path.join(PUBLIC_DIR, 'data', 'banners.json');
     if (req.method === 'GET') {
-      const banners = await readCatalogDocOrFallback('banners', bannersFile, []);
+      const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
+      const banners = await readCatalogDocOrFallback('banners', bannersFile, [], { forceFresh });
       res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
       res.end(JSON.stringify(Array.isArray(banners) ? banners : []));
       return;
@@ -3226,7 +3257,7 @@ const server = http.createServer(async (req, res) => {
         const normalized = Array.isArray(products)
           ? products.map(p => normalizeProductMediaFields(p, liveReviews))
           : [];
-        const isAuthoritative = prodMeta.source !== 'static_fallback' && normalized.length > 0;
+        const isAuthoritative = prodMeta.source !== 'static_fallback';
         const headers = isAuthoritative
           ? { ...getStorefrontCacheHeaders(parsedUrl), 'X-Nutrolix-Catalog-Source': prodMeta.source }
           : { ...NO_STORE_JSON_HEADERS, 'X-Nutrolix-Catalog-Source': 'fallback' };
@@ -3276,12 +3307,13 @@ const server = http.createServer(async (req, res) => {
             savedItem = normalizeProductMediaFields(item, liveReviews);
             products.unshift(savedItem);
           }
-          await writeCatalogDocAndLocal('nutrition_products', productsFile, products);
+          const writeRes = await writeCatalogDocAndLocal('nutrition_products', productsFile, products);
+          const finalProducts = (writeRes && Array.isArray(writeRes.data)) ? writeRes.data : products;
           res.writeHead(200, NO_STORE_JSON_HEADERS);
-          res.end(JSON.stringify({ success: true, product: savedItem }));
+          res.end(JSON.stringify({ success: true, persistedToCloud: Boolean(writeRes && writeRes.persistedToCloud), product: savedItem, products: finalProducts }));
         } catch (err) {
           res.writeHead(err.statusCode || 400, NO_STORE_JSON_HEADERS);
-          res.end(JSON.stringify({ error: err.message, code: err.code || 'PRODUCT_SAVE_ERROR' }));
+          res.end(JSON.stringify({ success: false, error: err.message, code: err.code || 'PRODUCT_SAVE_ERROR' }));
         }
       });
       return;
@@ -3289,13 +3321,14 @@ const server = http.createServer(async (req, res) => {
       try {
         const id = parsedUrl.query.id;
         let products = await readCatalogDocStrictForWrite('nutrition_products', productsFile, []);
-        if (id) products = products.filter(p => p.id !== id);
-        await writeCatalogDocAndLocal('nutrition_products', productsFile, products);
+        if (id) products = products.filter(p => String(p.id) !== String(id));
+        const writeRes = await writeCatalogDocAndLocal('nutrition_products', productsFile, products);
+        const finalProducts = (writeRes && Array.isArray(writeRes.data)) ? writeRes.data : products;
         res.writeHead(200, NO_STORE_JSON_HEADERS);
-        res.end(JSON.stringify({ success: true }));
+        res.end(JSON.stringify({ success: true, persistedToCloud: Boolean(writeRes && writeRes.persistedToCloud), products: finalProducts }));
       } catch (err) {
         res.writeHead(err.statusCode || 400, NO_STORE_JSON_HEADERS);
-        res.end(JSON.stringify({ error: err.message, code: err.code || 'PRODUCT_DELETE_ERROR' }));
+        res.end(JSON.stringify({ success: false, error: err.message, code: err.code || 'PRODUCT_DELETE_ERROR' }));
       }
       return;
     }
@@ -3309,13 +3342,14 @@ const server = http.createServer(async (req, res) => {
         const { id } = JSON.parse(body || '{}');
         const productsFile = path.join(PUBLIC_DIR, 'data', 'nutrition_products.json');
         let products = await readCatalogDocStrictForWrite('nutrition_products', productsFile, []);
-        products = products.filter(p => p.id !== id);
-        await writeCatalogDocAndLocal('nutrition_products', productsFile, products);
+        products = products.filter(p => String(p.id) !== String(id));
+        const writeRes = await writeCatalogDocAndLocal('nutrition_products', productsFile, products);
+        const finalProducts = (writeRes && Array.isArray(writeRes.data)) ? writeRes.data : products;
         res.writeHead(200, NO_STORE_JSON_HEADERS);
-        res.end(JSON.stringify({ success: true }));
+        res.end(JSON.stringify({ success: true, persistedToCloud: Boolean(writeRes && writeRes.persistedToCloud), products: finalProducts }));
       } catch (err) {
         res.writeHead(err.statusCode || 400, NO_STORE_JSON_HEADERS);
-        res.end(JSON.stringify({ error: err.message, code: err.code || 'PRODUCT_DELETE_ERROR' }));
+        res.end(JSON.stringify({ success: false, error: err.message, code: err.code || 'PRODUCT_DELETE_ERROR' }));
       }
     });
     return;
@@ -3347,7 +3381,8 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET') {
       try {
-        const data = await readCatalogDocOrFallback('google_reviews', reviewsFile, defaultGoogleData);
+        const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
+        const data = await readCatalogDocOrFallback('google_reviews', reviewsFile, defaultGoogleData, { forceFresh });
         const list = (Array.isArray(data.reviews) ? data.reviews : (Array.isArray(data.featuredReviews) ? data.featuredReviews : []))
           .map(normalizeGoogleReviewItem)
           .filter(Boolean);
@@ -3410,7 +3445,8 @@ const server = http.createServer(async (req, res) => {
     const vidsFile = path.join(PUBLIC_DIR, 'data', 'video_reviews.json');
     if (req.method === 'GET') {
       try {
-        const vids = await readCatalogDocOrFallback('video_reviews', vidsFile, []);
+        const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
+        const vids = await readCatalogDocOrFallback('video_reviews', vidsFile, [], { forceFresh });
         res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
         res.end(JSON.stringify(Array.isArray(vids) ? vids : []));
       } catch (e) {
@@ -3487,7 +3523,8 @@ const server = http.createServer(async (req, res) => {
     const blogsFile = path.join(PUBLIC_DIR, 'data', 'blogs.json');
     if (req.method === 'GET') {
       try {
-        const blogs = await readCatalogDocOrFallback('blogs', blogsFile, []);
+        const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
+        const blogs = await readCatalogDocOrFallback('blogs', blogsFile, [], { forceFresh });
         const normalized = Array.isArray(blogs) ? blogs.map(normalizeSingleImageRecord) : [];
         res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
         res.end(JSON.stringify(normalized));
@@ -5469,7 +5506,8 @@ const server = http.createServer(async (req, res) => {
     ];
     if (req.method === 'GET') {
       try {
-        const cats = await readCatalogDocOrFallback('healthy_food_categories', catFile, defaults);
+        const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
+        const cats = await readCatalogDocOrFallback('healthy_food_categories', catFile, defaults, { forceFresh });
         res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
         res.end(JSON.stringify(cats));
       } catch (e) {
@@ -6805,7 +6843,8 @@ const server = http.createServer(async (req, res) => {
   if (reqPath === '/api/coupons' || reqPath === '/api/store-coupons') {
     const couponsFile = path.join(PUBLIC_DIR, 'data', 'store_coupons.json');
     if (req.method === 'GET') {
-      const data = await getAuthoritativeAdminCoupons();
+      const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
+      const data = await getAuthoritativeAdminCoupons({ forceFresh });
       res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
       res.end(JSON.stringify(data));
       return;
