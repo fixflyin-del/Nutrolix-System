@@ -80,6 +80,7 @@ fun AdminDashboardScreen(
   }
 
   var selectedTab by remember { mutableStateOf(0) } // 0: Live Orders (Main page), 1: Menu Items, 2: Banners, 3: Coupons, 4: Store Settings
+  var selectedOrderSubTab by remember { mutableStateOf(0) } // 0: Ongoing, 1: Out for Delivery, 2: Completed
 
   // Dialog States
   var showAddBannerDialog by remember { mutableStateOf(false) }
@@ -520,7 +521,91 @@ fun AdminDashboardScreen(
             }
           }
 
-          if (orders.isEmpty()) {
+          val ongoingOrdersList = orders.filter {
+            it.status != OrderStatus.OUT_FOR_DELIVERY &&
+              it.status != OrderStatus.DELIVERED &&
+              it.status != OrderStatus.CANCELLED
+          }
+          val outForDeliveryOrdersList = orders.filter { it.status == OrderStatus.OUT_FOR_DELIVERY }
+          val completedOrdersList = orders.filter {
+            it.status == OrderStatus.DELIVERED || it.status == OrderStatus.CANCELLED
+          }
+          val visibleOrders = when (selectedOrderSubTab) {
+            1 -> outForDeliveryOrdersList
+            2 -> completedOrdersList
+            else -> ongoingOrdersList
+          }
+
+          item {
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = Color(0xFFE2E8F0),
+              modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+              ) {
+                listOf(
+                  Triple(0, "Ongoing", ongoingOrdersList.size),
+                  Triple(1, "Out for Delivery", outForDeliveryOrdersList.size),
+                  Triple(2, "Completed", completedOrdersList.size)
+                ).forEach { (tabIdx, label, count) ->
+                  val isSelected = selectedOrderSubTab == tabIdx
+                  val activeTint = when (tabIdx) {
+                    0 -> NutrolixDarkGreen
+                    1 -> Color(0xFF4338CA)
+                    else -> Color(0xFF0F172A)
+                  }
+                  Surface(
+                    onClick = { selectedOrderSubTab = tabIdx },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) Color.White else Color.Transparent,
+                    shadowElevation = if (isSelected) 2.dp else 0.dp,
+                    modifier = Modifier
+                      .weight(1f)
+                      .defaultMinSize(minHeight = 48.dp)
+                      .testTag(
+                        when (tabIdx) {
+                          0 -> "admin_order_tab_ongoing"
+                          1 -> "admin_order_tab_out_for_delivery"
+                          else -> "admin_order_tab_completed"
+                        }
+                      )
+                  ) {
+                    Column(
+                      modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.Center
+                    ) {
+                      Text(
+                        text = label,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        color = if (isSelected) activeTint else NutrolixTextSecondary,
+                        maxLines = 1
+                      )
+                      Spacer(modifier = Modifier.height(2.dp))
+                      Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (isSelected) activeTint else Color(0xFFCBD5E1)
+                      ) {
+                        Text(
+                          text = count.toString(),
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.Black,
+                          color = if (isSelected) Color.White else Color(0xFF334155),
+                          modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (visibleOrders.isEmpty()) {
             item {
               Card(
                 shape = RoundedCornerShape(12.dp),
@@ -528,12 +613,20 @@ fun AdminDashboardScreen(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
               ) {
                 Box(modifier = Modifier.padding(24.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                  Text("No orders placed yet. Orders will appear here in real time.", color = NutrolixTextSecondary, fontSize = 13.sp)
+                  Text(
+                    text = when (selectedOrderSubTab) {
+                      1 -> "No orders currently Out for Delivery."
+                      2 -> "No completed or cancelled orders yet."
+                      else -> "No ongoing orders. New orders stay here until marked Out for Delivery."
+                    },
+                    color = NutrolixTextSecondary,
+                    fontSize = 13.sp
+                  )
                 }
               }
             }
           } else {
-            items(orders, key = { it.id }) { order ->
+            items(visibleOrders, key = { it.id }) { order ->
               val isUnackPlaced = order.status == OrderStatus.PLACED && !acknowledgedOrderIds.contains(order.id)
 
               // Compute customer repeat order sequence dynamically across all stored orders

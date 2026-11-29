@@ -1161,19 +1161,32 @@
           </button>
         </div>
 
-        <!-- Modern Segmented Pill Tabs: Ongoing (Live) vs Completed (Delivered / Cancelled) -->
-        <div role="tablist" aria-label="Order Status Tabs" class="bg-slate-200/75 p-1 rounded-2xl grid grid-cols-2 gap-1.5 mb-3.5 shadow-inner border border-slate-200/80">
+        <!-- Modern Segmented Pill Tabs: Ongoing | Out for Delivery | Completed -->
+        <div role="tablist" aria-label="Order Status Tabs" class="bg-slate-200/75 p-1 rounded-2xl grid grid-cols-3 gap-1 sm:gap-1.5 mb-3.5 shadow-inner border border-slate-200/80">
           <button
             type="button"
             role="tab"
             id="orderSubTab-ongoing"
             aria-selected="true"
             onclick="window.setOrderSubTab('ongoing')"
-            class="min-h-[44px] px-3 py-2 rounded-xl bg-white text-emerald-800 shadow-sm ring-1 ring-slate-200/80 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+            class="min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-white text-emerald-800 shadow-sm ring-1 ring-slate-200/80 font-extrabold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]"
           >
             <span id="ongoingTabLiveDot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
-            <span>Ongoing</span>
-            <span id="ongoingOrderCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-600 text-white leading-none">0</span>
+            <span class="truncate">Ongoing</span>
+            <span id="ongoingOrderCountBadge" class="px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-emerald-600 text-white leading-none shrink-0">0</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            id="orderSubTab-out_for_delivery"
+            aria-selected="false"
+            onclick="window.setOrderSubTab('out_for_delivery')"
+            class="min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-transparent text-slate-600 hover:text-slate-900 font-bold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]"
+          >
+            <i class="fa-solid fa-motorcycle text-[11px] text-indigo-600 opacity-85 shrink-0 hidden sm:inline"></i>
+            <span class="leading-tight text-center">Out for Delivery</span>
+            <span id="outForDeliveryOrderCountBadge" class="px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-indigo-100 text-indigo-700 leading-none shrink-0">0</span>
           </button>
 
           <button
@@ -1182,11 +1195,11 @@
             id="orderSubTab-completed"
             aria-selected="false"
             onclick="window.setOrderSubTab('completed')"
-            class="min-h-[44px] px-3 py-2 rounded-xl bg-transparent text-slate-600 hover:text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+            class="min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-transparent text-slate-600 hover:text-slate-900 font-bold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]"
           >
-            <i class="fa-solid fa-check-double text-[11px] opacity-80"></i>
-            <span>Completed</span>
-            <span id="completedOrderCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-black bg-slate-300/80 text-slate-700 leading-none">0</span>
+            <i class="fa-solid fa-check-double text-[10px] sm:text-[11px] opacity-80 shrink-0 hidden sm:inline"></i>
+            <span class="truncate">Completed</span>
+            <span id="completedOrderCountBadge" class="px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-slate-300/80 text-slate-700 leading-none shrink-0">0</span>
           </button>
         </div>
 
@@ -4065,21 +4078,31 @@
 
     window.activeOrderSubTab = window.activeOrderSubTab || 'ongoing';
 
+    window.isOrderOutForDelivery = function(statusRaw) {
+      return window.normalizeOrderStatus(statusRaw) === 'Out for Delivery';
+    };
+
     window.isOrderCompletedOrCancelled = function(statusRaw) {
       const st = window.normalizeOrderStatus(statusRaw);
       return st === 'Delivered' || st === 'Cancelled';
     };
 
     window.setOrderSubTab = function(tab) {
-      window.activeOrderSubTab = (tab === 'completed') ? 'completed' : 'ongoing';
+      if (tab === 'completed' || tab === 'out_for_delivery') {
+        window.activeOrderSubTab = tab;
+      } else {
+        window.activeOrderSubTab = 'ongoing';
+      }
       window.updateOrderFilterCounts();
       window.renderPackagedOrdersTable();
     };
 
     window.updateOrderFilterCounts = function() {
       const orders = window.packagedOrders || [];
-      const activeCount = orders.filter(o => !window.isOrderCompletedOrCancelled(o.status)).length;
-      const completedCount = orders.length - activeCount;
+      const ongoingCount = orders.filter(o => !window.isOrderOutForDelivery(o.status) && !window.isOrderCompletedOrCancelled(o.status)).length;
+      const outForDeliveryCount = orders.filter(o => window.isOrderOutForDelivery(o.status)).length;
+      const completedCount = orders.filter(o => window.isOrderCompletedOrCancelled(o.status)).length;
+      const activeCount = ongoingCount + outForDeliveryCount;
 
       const headerPill = document.getElementById('liveOrdersHeaderPill');
       if (headerPill) {
@@ -4090,44 +4113,68 @@
       }
 
       const ongoingBadge = document.getElementById('ongoingOrderCountBadge');
+      const outForDeliveryBadge = document.getElementById('outForDeliveryOrderCountBadge');
       const completedBadge = document.getElementById('completedOrderCountBadge');
       const ongoingTabBtn = document.getElementById('orderSubTab-ongoing');
+      const outForDeliveryTabBtn = document.getElementById('orderSubTab-out_for_delivery');
       const completedTabBtn = document.getElementById('orderSubTab-completed');
       const ongoingDot = document.getElementById('ongoingTabLiveDot');
 
-      const isOngoingTab = window.activeOrderSubTab !== 'completed';
+      const curTab = window.activeOrderSubTab === 'completed'
+        ? 'completed'
+        : (window.activeOrderSubTab === 'out_for_delivery' ? 'out_for_delivery' : 'ongoing');
+      const isOngoingTab = curTab === 'ongoing';
+      const isOutForDeliveryTab = curTab === 'out_for_delivery';
+      const isCompletedTab = curTab === 'completed';
+
       if (ongoingBadge) {
-        ongoingBadge.innerText = String(activeCount);
+        ongoingBadge.innerText = String(ongoingCount);
         ongoingBadge.className = isOngoingTab
-          ? (activeCount > 0
-            ? 'px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-600 text-white leading-none'
-            : 'px-2 py-0.5 rounded-full text-[11px] font-black bg-slate-200 text-slate-600 leading-none')
-          : (activeCount > 0
-            ? 'px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 leading-none'
-            : 'px-2 py-0.5 rounded-full text-[11px] font-black bg-slate-300/80 text-slate-600 leading-none');
+          ? (ongoingCount > 0
+            ? 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-emerald-600 text-white leading-none shrink-0'
+            : 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-slate-200 text-slate-600 leading-none shrink-0')
+          : (ongoingCount > 0
+            ? 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-emerald-100 text-emerald-800 leading-none shrink-0'
+            : 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-slate-300/80 text-slate-600 leading-none shrink-0');
+      }
+      if (outForDeliveryBadge) {
+        outForDeliveryBadge.innerText = String(outForDeliveryCount);
+        outForDeliveryBadge.className = isOutForDeliveryTab
+          ? (outForDeliveryCount > 0
+            ? 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-indigo-600 text-white leading-none shrink-0'
+            : 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-slate-200 text-slate-600 leading-none shrink-0')
+          : (outForDeliveryCount > 0
+            ? 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-indigo-100 text-indigo-700 leading-none shrink-0'
+            : 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-slate-300/80 text-slate-600 leading-none shrink-0');
       }
       if (completedBadge) {
         completedBadge.innerText = String(completedCount);
-        completedBadge.className = !isOngoingTab
-          ? 'px-2 py-0.5 rounded-full text-[11px] font-black bg-slate-900 text-white leading-none'
-          : 'px-2 py-0.5 rounded-full text-[11px] font-black bg-slate-300/80 text-slate-700 leading-none';
+        completedBadge.className = isCompletedTab
+          ? 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-slate-900 text-white leading-none shrink-0'
+          : 'px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-black bg-slate-300/80 text-slate-700 leading-none shrink-0';
       }
       if (ongoingDot) {
-        ongoingDot.className = activeCount > 0
+        ongoingDot.className = ongoingCount > 0
           ? 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0'
           : 'w-2 h-2 rounded-full bg-slate-300 shrink-0';
       }
       if (ongoingTabBtn) {
         ongoingTabBtn.setAttribute('aria-selected', isOngoingTab ? 'true' : 'false');
         ongoingTabBtn.className = isOngoingTab
-          ? 'min-h-[44px] px-3 py-2 rounded-xl bg-white text-emerald-800 shadow-sm ring-1 ring-slate-200/80 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98]'
-          : 'min-h-[44px] px-3 py-2 rounded-xl bg-transparent text-slate-600 hover:text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98]';
+          ? 'min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-white text-emerald-800 shadow-sm ring-1 ring-slate-200/80 font-extrabold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]'
+          : 'min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-transparent text-slate-600 hover:text-slate-900 font-bold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]';
+      }
+      if (outForDeliveryTabBtn) {
+        outForDeliveryTabBtn.setAttribute('aria-selected', isOutForDeliveryTab ? 'true' : 'false');
+        outForDeliveryTabBtn.className = isOutForDeliveryTab
+          ? 'min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-white text-indigo-800 shadow-sm ring-1 ring-indigo-200/90 font-extrabold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]'
+          : 'min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-transparent text-slate-600 hover:text-slate-900 font-bold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]';
       }
       if (completedTabBtn) {
-        completedTabBtn.setAttribute('aria-selected', !isOngoingTab ? 'true' : 'false');
-        completedTabBtn.className = !isOngoingTab
-          ? 'min-h-[44px] px-3 py-2 rounded-xl bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98]'
-          : 'min-h-[44px] px-3 py-2 rounded-xl bg-transparent text-slate-600 hover:text-slate-900 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98]';
+        completedTabBtn.setAttribute('aria-selected', isCompletedTab ? 'true' : 'false');
+        completedTabBtn.className = isCompletedTab
+          ? 'min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80 font-extrabold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]'
+          : 'min-h-[46px] px-1.5 sm:px-3 py-2 rounded-xl bg-transparent text-slate-600 hover:text-slate-900 font-bold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-2 transition-all active:scale-[0.98]';
       }
 
       const bottomBadge = document.getElementById('bottomNavOrderBadge');
@@ -4424,7 +4471,9 @@
       const container = document.getElementById('packagedOrdersCardsList');
       if (!container) return;
       const allOrders = window.packagedOrders || [];
-      const activeSubTab = window.activeOrderSubTab === 'completed' ? 'completed' : 'ongoing';
+      const activeSubTab = window.activeOrderSubTab === 'completed'
+        ? 'completed'
+        : (window.activeOrderSubTab === 'out_for_delivery' ? 'out_for_delivery' : 'ongoing');
 
       const sortedAll = [...allOrders].sort((a, b) => (a.timestampMs || 0) - (b.timestampMs || 0));
       const customerOrderCounts = {};
@@ -4435,15 +4484,19 @@
         orderCustomerSequence[o.id] = customerOrderCounts[key];
       });
 
-      const isActiveStatus = (st) => !window.isOrderCompletedOrCancelled(st);
       const ongoingOrders = allOrders
-        .filter(o => isActiveStatus(o.status))
+        .filter(o => !window.isOrderOutForDelivery(o.status) && !window.isOrderCompletedOrCancelled(o.status))
+        .sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0));
+      const outForDeliveryOrders = allOrders
+        .filter(o => window.isOrderOutForDelivery(o.status))
         .sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0));
       const completedOrders = allOrders
-        .filter(o => !isActiveStatus(o.status))
+        .filter(o => window.isOrderCompletedOrCancelled(o.status))
         .sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0));
 
-      const list = activeSubTab === 'completed' ? completedOrders : ongoingOrders;
+      const list = activeSubTab === 'completed'
+        ? completedOrders
+        : (activeSubTab === 'out_for_delivery' ? outForDeliveryOrders : ongoingOrders);
 
       if (list.length === 0) {
         if (activeSubTab === 'ongoing') {
@@ -4453,12 +4506,36 @@
                 <i class="fa-solid fa-bell-concierge"></i>
               </div>
               <p class="text-sm font-black text-slate-800">No Live Ongoing Orders</p>
-              <p class="text-xs text-slate-500 max-w-xs mx-auto">New orders from App &amp; Website will appear here instantly in real time.</p>
-              ${completedOrders.length > 0 ? `
-                <div class="pt-1">
+              <p class="text-xs text-slate-500 max-w-xs mx-auto">New orders stay here until you mark them as Out for Delivery.</p>
+              <div class="pt-1 flex flex-wrap items-center justify-center gap-2">
+                ${outForDeliveryOrders.length > 0 ? `
+                  <button type="button" onclick="window.setOrderSubTab('out_for_delivery')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-extrabold text-xs transition active:scale-95">
+                    <i class="fa-solid fa-motorcycle text-indigo-600"></i>
+                    <span>View ${outForDeliveryOrders.length} Out for Delivery</span>
+                  </button>
+                ` : ''}
+                ${completedOrders.length > 0 ? `
                   <button type="button" onclick="window.setOrderSubTab('completed')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs transition active:scale-95">
                     <i class="fa-solid fa-check-double text-emerald-600"></i>
                     <span>View ${completedOrders.length} Completed Order${completedOrders.length === 1 ? '' : 's'}</span>
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        } else if (activeSubTab === 'out_for_delivery') {
+          container.innerHTML = `
+            <div class="bg-white rounded-2xl border border-slate-200 p-9 text-center space-y-2.5 shadow-xs">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto text-xl">
+                <i class="fa-solid fa-motorcycle"></i>
+              </div>
+              <p class="text-sm font-black text-slate-800">No Orders Out for Delivery</p>
+              <p class="text-xs text-slate-500 max-w-xs mx-auto">Orders marked as Out for Delivery will appear here automatically until delivered.</p>
+              ${ongoingOrders.length > 0 ? `
+                <div class="pt-1">
+                  <button type="button" onclick="window.setOrderSubTab('ongoing')" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-extrabold text-xs transition active:scale-95">
+                    <i class="fa-solid fa-bell-concierge text-emerald-600"></i>
+                    <span>View ${ongoingOrders.length} Ongoing Order${ongoingOrders.length === 1 ? '' : 's'}</span>
                   </button>
                 </div>
               ` : ''}
