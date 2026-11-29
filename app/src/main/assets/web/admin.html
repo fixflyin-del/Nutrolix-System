@@ -4679,7 +4679,7 @@
           ? `<span class="text-[10px] font-extrabold text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded-md">Disc -₹${totalDisc}</span>`
           : '';
 
-        const isActive = isActiveStatus(st);
+        const isActive = !window.isOrderCompletedOrCancelled(st);
 
         return `
           <article class="zomato-order-card bg-white rounded-2xl border border-l-4 ${cardAccent} shadow-sm overflow-hidden">
