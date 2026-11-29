@@ -2035,7 +2035,12 @@
           const res = await fetch(fetchUrl, { cache: 'no-store', signal: ac.signal });
           clearTimeout(tid);
           if (res && res.ok) {
-            return await res.json();
+            const json = await res.json();
+            if (opts.withMeta) {
+              const src = String(res.headers.get('X-Nutrolix-Catalog-Source') || '').toLowerCase();
+              return { data: json, isFallback: src === 'fallback' || src === 'error' };
+            }
+            return json;
           }
           lastErr = new Error('HTTP ' + (res ? res.status : '0'));
         } catch (err) {
@@ -2044,6 +2049,13 @@
         }
       }
       throw lastErr || new Error('Fetch failed');
+    }
+
+    function hasRealLiveProductImages(list) {
+      return Array.isArray(list) && list.some(p => {
+        const imgs = Array.isArray(p && p.images) ? p.images : (p && p.image ? [p.image] : []);
+        return imgs.some(u => typeof u === 'string' && /^https?:\/\//i.test(u) && !u.includes('image_6061bdc8'));
+      });
     }
 
     function hasCachedLiveProducts() {
@@ -2056,7 +2068,7 @@
     }
 
     function renderCatalogSkeletons(count = 4) {
-      const container = document.getElementById('featuredProductsGrid');
+      const container = document.getElementById('featuredProductsContainer') || document.getElementById('featuredProductsGrid');
       if (!container) return;
       container.innerHTML = Array.from({ length: count }).map(() => `
         <div class="bg-white rounded-2xl border border-slate-200 overflow-hidden animate-pulse flex flex-col">
@@ -2157,13 +2169,21 @@
       window.applyHeroCustomizations(false);
       syncLiveStoreSettings();
 
-      fetchJsonWithRetry(host + '/api/nutrition-products', { timeoutMs: 15000, retries: 3 })
-        .then(data => {
+      fetchJsonWithRetry(host + '/api/nutrition-products', { timeoutMs: 15000, retries: 3, withMeta: true })
+        .then(result => {
+          const data = result && result.data;
+          const isFallback = Boolean(result && result.isFallback);
           if (data && Array.isArray(data) && data.length) {
-            window.nutroProducts = data.map(normalizeNutroProduct).filter(Boolean);
-            try { localStorage.setItem('nutrolix_products', JSON.stringify(window.nutroProducts)); } catch (_) {}
-            renderFeaturedProducts(window.nutroProducts);
-            renderBestSellers(window.nutroProducts.filter(p => p.isBestSeller));
+            const normalized = data.map(normalizeNutroProduct).filter(Boolean);
+            const keepExistingRealCache = isFallback && hasRealLiveProductImages(window.nutroProducts) && !hasRealLiveProductImages(normalized);
+            if (!keepExistingRealCache && normalized.length > 0) {
+              window.nutroProducts = normalized;
+              if (!isFallback) {
+                try { localStorage.setItem('nutrolix_products', JSON.stringify(window.nutroProducts)); } catch (_) {}
+              }
+            }
+            if (typeof renderFeaturedProducts === 'function') renderFeaturedProducts(window.nutroProducts);
+            if (typeof renderBestSellers === 'function') renderBestSellers(window.nutroProducts.filter(p => p.isBestSeller));
             const allCountBadge = document.getElementById('catCountAll');
             if (allCountBadge) allCountBadge.textContent = window.nutroProducts.length;
             const heroAtta = window.nutroProducts.find(p => p.id === 'prod_high_protein_atta');
@@ -2172,17 +2192,15 @@
               const rc = Number.isFinite(Number(heroAtta.reviewCount)) ? Number(heroAtta.reviewCount) : 5;
               heroRevEl.textContent = `(${rc} Review${rc === 1 ? '' : 's'})`;
             }
-          } else if (typeof renderFeaturedProducts === 'function') {
-            renderFeaturedProducts(window.nutroProducts);
-            renderBestSellers(window.nutroProducts.filter(p => p.isBestSeller));
+          } else {
+            if (typeof renderFeaturedProducts === 'function') renderFeaturedProducts(window.nutroProducts);
+            if (typeof renderBestSellers === 'function') renderBestSellers(window.nutroProducts.filter(p => p.isBestSeller));
           }
         })
         .catch(() => {
-          // Only fall back to bundled products if all 3 live retry attempts fail offline
-          if (typeof renderFeaturedProducts === 'function') {
-            renderFeaturedProducts(window.nutroProducts);
-            renderBestSellers(window.nutroProducts.filter(p => p.isBestSeller));
-          }
+          // Only fall back to cached/bundled products if all 3 live retry attempts fail offline
+          if (typeof renderFeaturedProducts === 'function') renderFeaturedProducts(window.nutroProducts);
+          if (typeof renderBestSellers === 'function') renderBestSellers(window.nutroProducts.filter(p => p.isBestSeller));
         });
 
       fetchJsonWithRetry(host + '/api/video-reviews', { timeoutMs: 12000, retries: 2 })
@@ -2210,8 +2228,8 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      initInstantHomepageContent();
-      syncLiveHomepageData();
+      try { initInstantHomepageContent(); } catch (err) { console.warn('Init homepage warning:', err); }
+      try { syncLiveHomepageData(); } catch (err) { console.warn('Sync homepage warning:', err); }
 
       window.addEventListener('pageshow', (e) => {
         if (e.persisted) syncLiveHomepageData();
@@ -2631,12 +2649,16 @@
     // Render Featured Product Cards with real ratings
     function renderFeaturedProducts(products) {
       const container = document.getElementById('featuredProductsContainer');
-      container.innerHTML = products.map(prod => createProductCardHtml(prod)).join('');
+      if (!container) return;
+      const list = Array.isArray(products) ? products : [];
+      container.innerHTML = list.map(prod => createProductCardHtml(prod)).join('');
     }
 
     function renderBestSellers(products) {
       const container = document.getElementById('bestSellersContainer');
-      container.innerHTML = products.map(prod => createProductCardHtml(prod)).join('');
+      if (!container) return;
+      const list = Array.isArray(products) ? products : [];
+      container.innerHTML = list.map(prod => createProductCardHtml(prod)).join('');
     }
 
     // Helper: Create Amazon-style product card with mandatory rating & review count
@@ -2771,6 +2793,14 @@
       updateCartBadge();
       renderCartDrawer();
       window.openCartDrawer();
+    };
+
+    window.addToStoreCart = function(id) {
+      const prod = (window.nutroProducts || []).find(item => item && item.id === id);
+      if (!prod) return;
+      const rawImg = (prod.images && prod.images[0]) || prod.image || 'assets/aistudio/image_6061bdc8.png';
+      const img = window.nutrolixResolveCatalogImage ? window.nutrolixResolveCatalogImage(rawImg) : rawImg;
+      window.quickAddToCart(prod.id, prod.price, prod.name || prod.title || 'Nutrolix Product', img);
     };
 
     window.updateCartQuantity = function(itemKeyOrId, delta) {

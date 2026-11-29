@@ -341,42 +341,54 @@ function writeLkgToDisk(docKey, val) {
 }
 
 // Firestore-backed catalog & settings persistence helper (read-through & write-through across both DBs)
-async function readCatalogDocOrFallback(docKey, localFile, fallbackValue, opts = {}) {
+// Returns { data, source } so API endpoints NEVER let Vercel Edge CDN cache stale static fallback data!
+async function readCatalogDocWithMeta(docKey, localFile, fallbackValue, opts = {}) {
   const bypassCache = Boolean(opts && opts.forceFresh);
   if (!bypassCache && CATALOG_MEM_CACHE.has(docKey)) {
     const entry = CATALOG_MEM_CACHE.get(docKey);
     if (entry && (Date.now() - entry.ts) < CATALOG_MEM_TTL_MS) {
-      return entry.val;
+      return { data: entry.val, source: 'mem_cache' };
     }
   }
-  try {
-    const fsDoc = await nutrolixCore.firestoreGetFirstAvailable(`catalogStore/${docKey}`);
-    if (fsDoc && fsDoc.dataJson) {
-      const parsed = JSON.parse(fsDoc.dataJson);
-      safeWriteJson(localFile, parsed);
-      CATALOG_MEM_CACHE.set(docKey, { val: parsed, ts: Date.now() });
-      CATALOG_LKG_CACHE.set(docKey, parsed);
-      writeLkgToDisk(docKey, parsed);
-      return parsed;
-    }
-    if (fsDoc && fsDoc.items !== undefined) {
-      safeWriteJson(localFile, fsDoc.items);
-      CATALOG_MEM_CACHE.set(docKey, { val: fsDoc.items, ts: Date.now() });
-      CATALOG_LKG_CACHE.set(docKey, fsDoc.items);
-      writeLkgToDisk(docKey, fsDoc.items);
-      return fsDoc.items;
-    }
-  } catch (_) {}
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 250));
+      const fsRes = await nutrolixCore.firestoreGetFirstAvailableDetailed(`catalogStore/${docKey}`);
+      const fsDoc = fsRes && fsRes.found ? fsRes.doc : null;
+      if (fsDoc && fsDoc.dataJson) {
+        const parsed = JSON.parse(fsDoc.dataJson);
+        safeWriteJson(localFile, parsed);
+        CATALOG_MEM_CACHE.set(docKey, { val: parsed, ts: Date.now() });
+        CATALOG_LKG_CACHE.set(docKey, parsed);
+        writeLkgToDisk(docKey, parsed);
+        return { data: parsed, source: 'firestore' };
+      }
+      if (fsDoc && fsDoc.items !== undefined) {
+        safeWriteJson(localFile, fsDoc.items);
+        CATALOG_MEM_CACHE.set(docKey, { val: fsDoc.items, ts: Date.now() });
+        CATALOG_LKG_CACHE.set(docKey, fsDoc.items);
+        writeLkgToDisk(docKey, fsDoc.items);
+        return { data: fsDoc.items, source: 'firestore' };
+      }
+      if (fsRes && fsRes.quotaExceeded) break; // Do not retry when daily quota is exhausted
+      if (fsRes && !fsRes.transientError) break; // Confirmed 404
+    } catch (_) {}
+  }
   // Prefer Last-Known-Good real Firestore data over stale bundled JSON if Firestore temporarily rate-limits
   if (CATALOG_LKG_CACHE.has(docKey)) {
-    return CATALOG_LKG_CACHE.get(docKey);
+    return { data: CATALOG_LKG_CACHE.get(docKey), source: 'lkg' };
   }
   const diskLkg = readLkgFromDisk(docKey);
   if (diskLkg !== null) {
     CATALOG_LKG_CACHE.set(docKey, diskLkg);
-    return diskLkg;
+    return { data: diskLkg, source: 'disk_lkg' };
   }
-  return safeReadJson(localFile, fallbackValue);
+  return { data: safeReadJson(localFile, fallbackValue), source: 'static_fallback' };
+}
+
+async function readCatalogDocOrFallback(docKey, localFile, fallbackValue, opts = {}) {
+  const res = await readCatalogDocWithMeta(docKey, localFile, fallbackValue, opts);
+  return res.data;
 }
 
 // Strict authoritative read required BEFORE any catalog mutation (POST/DELETE).
@@ -3206,18 +3218,23 @@ const server = http.createServer(async (req, res) => {
           loadAllMergedReviews(false).catch(() => localReviewsFallback),
           new Promise(resolve => setTimeout(() => resolve(localReviewsFallback), 2500))
         ]);
-        const [products, liveReviews] = await Promise.all([
-          readCatalogDocOrFallback('nutrition_products', productsFile, [], { forceFresh }),
+        const [prodMeta, liveReviews] = await Promise.all([
+          readCatalogDocWithMeta('nutrition_products', productsFile, [], { forceFresh }),
           boundedReviewsPromise
         ]);
+        const products = prodMeta.data;
         const normalized = Array.isArray(products)
           ? products.map(p => normalizeProductMediaFields(p, liveReviews))
           : [];
-        res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
+        const isAuthoritative = prodMeta.source !== 'static_fallback' && normalized.length > 0;
+        const headers = isAuthoritative
+          ? { ...getStorefrontCacheHeaders(parsedUrl), 'X-Nutrolix-Catalog-Source': prodMeta.source }
+          : { ...NO_STORE_JSON_HEADERS, 'X-Nutrolix-Catalog-Source': 'fallback' };
+        res.writeHead(200, headers);
         res.end(JSON.stringify(normalized));
       } catch (e) {
-        res.writeHead(200, NO_STORE_JSON_HEADERS);
-        res.end(JSON.stringify([]));
+        res.writeHead(503, { ...NO_STORE_JSON_HEADERS, 'X-Nutrolix-Catalog-Source': 'error' });
+        res.end(JSON.stringify({ error: 'Products temporarily unavailable' }));
       }
       return;
     } else if (req.method === 'POST') {
@@ -5346,16 +5363,21 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       try {
         const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
-        const [meals, liveReviews] = await Promise.all([
-          readCatalogDocOrFallback('healthy_food_menu', foodFile, [], { forceFresh }),
+        const [mealsMeta, liveReviews] = await Promise.all([
+          readCatalogDocWithMeta('healthy_food_menu', foodFile, [], { forceFresh }),
           loadAllMergedReviews(false).catch(() => [])
         ]);
+        const meals = mealsMeta.data;
         const normalized = Array.isArray(meals) ? meals.map(m => normalizeFoodMenuRecord(m, liveReviews)) : [];
-        res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
+        const isAuthoritative = mealsMeta.source !== 'static_fallback' && normalized.length > 0;
+        const headers = isAuthoritative
+          ? { ...getStorefrontCacheHeaders(parsedUrl), 'X-Nutrolix-Catalog-Source': mealsMeta.source }
+          : { ...NO_STORE_JSON_HEADERS, 'X-Nutrolix-Catalog-Source': 'fallback' };
+        res.writeHead(200, headers);
         res.end(JSON.stringify(normalized));
       } catch (e) {
-        res.writeHead(200, NO_STORE_JSON_HEADERS);
-        res.end(JSON.stringify([]));
+        res.writeHead(503, { ...NO_STORE_JSON_HEADERS, 'X-Nutrolix-Catalog-Source': 'error' });
+        res.end(JSON.stringify({ error: 'Food menu temporarily unavailable' }));
       }
       return;
     } else if (req.method === 'POST') {

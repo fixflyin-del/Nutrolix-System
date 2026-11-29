@@ -6,11 +6,12 @@
 window.nutroProducts = [
   {
     "id": "prod_high_protein_atta",
-    "name": "Nutrolix High Protein Atta",
+    "name": "Nutrolix Multigrain High Protein Atta 1 kg | 46g Protein in 100g atta",
+    "title": "Nutrolix Multigrain High Protein Atta 1 kg | 46g Protein in 100g atta",
     "tagline": "46g Plant Protein Per 100g • 100% Whole Grain",
     "category": "High Protein Foods",
     "rating": 4.8,
-    "reviewCount": 5,
+    "reviewCount": 6,
     "reviews": [
       { "id": "seed_atta_1", "name": "Vikram S.", "rating": 5, "date": "Oct 28, 2026", "text": "The texture and taste are unbelievable. Making phulkas with this high-protein atta is simple and the rotis stay soft for hours.", "verified": true },
       { "id": "seed_atta_2", "name": "Ananya Mehta", "rating": 5, "date": "Oct 20, 2026", "text": "Verified quality. Checked the lab report QR code on the pack. Genuine 46g protein and zero bloating whatsoever.", "verified": true },
@@ -18,17 +19,25 @@ window.nutroProducts = [
       { "id": "seed_atta_4", "name": "Dr. Ritu Sharma", "rating": 5, "date": "Oct 08, 2026", "text": "Recommended to my diabetic and fitness clients. Post-meal sugar levels stayed remarkably steady.", "verified": true },
       { "id": "seed_atta_5", "name": "Siddharth Rao", "rating": 5, "date": "Oct 02, 2026", "text": "Whole family switched to Nutrolix High Protein Atta. Zero maida feel and rich natural aroma.", "verified": true }
     ],
-    "price": 349,
-    "mrp": 449,
+    "price": 249,
+    "mrp": 349,
     "discountPercent": 22,
     "isFeatured": true,
     "isBestSeller": true,
     "inStock": true,
+    "stockStatus": "In Stock",
     "stockQuantity": 850,
     "images": [
-      "assets/aistudio/image_6061bdc8.png"
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795024648/nutrolix_catalog/nutrolix_nutrolix_multigrain__mwmfc03v_7309ecca.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1794417524/nutrolix_catalog/Nutrolix_Multigrain_Atta_400g.png",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1794417536/nutrolix_catalog/Nutrolix_High-Protein_Flour_Lab_Report.png"
     ],
-    "variants": [],
+    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795024648/nutrolix_catalog/nutrolix_nutrolix_multigrain__mwmfc03v_7309ecca.webp",
+    "variantsConfigured": true,
+    "variants": [
+      { "size": "1kg", "label": "1kg", "price": 249, "mrp": 349 },
+      { "size": "2kg", "label": "2kg", "price": 399, "mrp": 549 }
+    ],
     "description": "Nutrolix High Protein Atta is a scientifically formulated, all-natural functional flour crafted for individuals seeking clean muscle support, steady glucose metabolism, and sustained daily stamina. Made from premium non-GMO whole wheat, defatted roasted peanut protein, isolated soy protein, sprouted ragi, and dietary fiber.",
     "keyFeatures": [
       "46g Verified Plant-Based Protein per 100g",
@@ -68,9 +77,10 @@ window.nutroProducts = [
   },
   {
     "id": "prod_complete_nutri_meal",
-    "name": "Nutrolix Complete Nutri Meal",
-    "tagline": "25+ Superfoods Daily Wellness & Clean Protein Shake",
-    "category": "Superfood Blends",
+    "name": "Nutrolix  Nutri Meal | Complete Nutrition Cereals | 375g",
+    "title": "Nutrolix  Nutri Meal | Complete Nutrition Cereals | 375g",
+    "tagline": "20+ Superfoods Daily Nutrition | 18g Protein | High Fiber | Zero Added Sugar",
+    "category": "Nutrition Meal",
     "rating": 4.7,
     "reviewCount": 3,
     "reviews": [
@@ -78,16 +88,23 @@ window.nutroProducts = [
       { "id": "seed_meal_2", "name": "Arjun Nair", "rating": 5, "date": "Oct 18, 2026", "text": "No artificial sweetener aftertaste and gentle on digestion thanks to the enzyme blend.", "verified": true },
       { "id": "seed_meal_3", "name": "Pooja Deshmukh", "rating": 4, "date": "Oct 11, 2026", "text": "26g plant protein with moringa and ashwagandha in one scoop makes busy mornings effortless.", "verified": true }
     ],
-    "price": 699,
-    "mrp": 899,
-    "discountPercent": 22,
+    "price": 249,
+    "mrp": 399,
+    "discountPercent": 38,
     "isFeatured": true,
     "isBestSeller": true,
     "inStock": true,
+    "stockStatus": "In Stock",
     "stockQuantity": 620,
     "images": [
-      "assets/aistudio/image_6061bdc8.png"
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805735/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdgn2_d5e3dc35.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805730/nutrolix_catalog/nutrolix_nutritious_family_br_mwzcdcc1_c06d4033.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805733/nutrolix_catalog/nutrolix_nutrolix_lab_tested__mwzcdfmq_89a83360.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805736/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdi00_6bce1c61.webp",
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805738/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdj5k_caf897ae.webp"
     ],
+    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795805735/nutrolix_catalog/nutrolix_nutrolix_nutri_meal__mwzcdgn2_d5e3dc35.webp",
+    "variantsConfigured": true,
     "variants": [],
     "description": "Nutrolix Complete Nutri Meal is an all-in-one nutritional powerhouse designed for busy professionals, fitness enthusiasts, and health-conscious families. Combining 25+ superfoods, organic plant proteins, digestive enzymes, and essential micronutrients.",
     "keyFeatures": [
@@ -188,7 +205,8 @@ window.nutroProducts = [
   },
   {
     "id": "prod_multi_millet_flakes",
-    "name": "Nutrolix Multi-Millet Energy Flakes",
+    "name": "Nutrolix Smart Protein Laddu 250g (12 Pieces) | 10g Plant Protein in Every Laddu | High Protein Healthy Snack | 100% Plant Based Nutrition",
+    "title": "Nutrolix Smart Protein Laddu 250g (12 Pieces) | 10g Plant Protein in Every Laddu | High Protein Healthy Snack | 100% Plant Based Nutrition",
     "tagline": "Ancient Grains Breakfast Crisp: Ragi, Jowar, Bajra & Quinoa",
     "category": "Millet Products",
     "rating": 4.5,
@@ -197,16 +215,19 @@ window.nutroProducts = [
       { "id": "seed_millet_1", "name": "Neha Bansal", "rating": 5, "date": "Oct 22, 2026", "text": "Stays crunchy in cold milk and tastes so much cleaner than sugary cornflakes. Kids finish the whole bowl.", "verified": true },
       { "id": "seed_millet_2", "name": "Rohan Malhotra", "rating": 4, "date": "Oct 12, 2026", "text": "Ragi, jowar, bajra and quinoa flakes without palm oil. Light and filling breakfast.", "verified": true }
     ],
-    "price": 249,
+    "price": 239,
     "mrp": 329,
     "discountPercent": 24,
     "isFeatured": false,
     "isBestSeller": false,
     "inStock": true,
+    "stockStatus": "In Stock",
     "stockQuantity": 390,
     "images": [
-      "assets/aistudio/image_6061bdc8.png"
+      "https://res.cloudinary.com/muy6zdcd/image/upload/v1795110468/nutrolix_catalog/nutrolix_protein_bar_10_mwnufff9_992e41ea.webp"
     ],
+    "image": "https://res.cloudinary.com/muy6zdcd/image/upload/v1795110468/nutrolix_catalog/nutrolix_protein_bar_10_mwnufff9_992e41ea.webp",
+    "variantsConfigured": true,
     "variants": [],
     "description": "Crispy, oven-toasted multigrain flakes made from four indigenous Indian super-millets combined with South American quinoa. Lightly sweetened with Kakvi liquid jaggery, offering 3x the calcium of conventional cornflakes without palm oil or preservatives.",
     "keyFeatures": [

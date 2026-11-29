@@ -6,14 +6,16 @@
 (function() {
   const modalStack = [];
   let isNavigatingBack = false;
+  let pendingProgrammaticBacks = 0;
 
   window.NutrolixBackHandler = {
     /**
      * Register an open modal or drawer
      * @param {string} id - Modal identifier
      * @param {Function} closeCallback - Function to execute to close the modal
+     * @param {Object} [opts] - Optional flags ({ reuseHistoryState: boolean })
      */
-    registerOpenModal(id, closeCallback) {
+    registerOpenModal(id, closeCallback, opts) {
       // Check if already in stack
       const existingIdx = modalStack.findIndex(m => m.id === id);
       if (existingIdx >= 0) {
@@ -21,24 +23,36 @@
       }
       modalStack.push({ id, closeCallback });
 
-      // Push history state so browser Back intercepts it
+      // Push or reuse history state so browser/Android Back intercepts it cleanly
       try {
-        history.pushState({ nutrolixModalOpen: true, modalId: id }, '');
+        if (opts && opts.reuseHistoryState && history.state && history.state.nutrolixModalOpen) {
+          history.replaceState({ nutrolixModalOpen: true, modalId: id }, '');
+        } else {
+          history.pushState({ nutrolixModalOpen: true, modalId: id }, '');
+        }
       } catch (_) {}
     },
 
     /**
-     * Unregister a modal when closed via UI cross button or backdrop click
-     * @param {string} id 
+     * Unregister a modal when closed via UI cross button, backdrop click, or modal handoff
+     * @param {string} id
+     * @param {Object} [opts] - Optional flags ({ silentHistory: boolean })
      */
-    unregisterModal(id) {
+    unregisterModal(id, opts) {
       const idx = modalStack.findIndex(m => m.id === id);
       if (idx >= 0) {
         modalStack.splice(idx, 1);
-        if (!isNavigatingBack && history.state && history.state.nutrolixModalOpen) {
+        const silentHistory = Boolean(opts && opts.silentHistory);
+        if (!silentHistory && !isNavigatingBack && history.state && history.state.nutrolixModalOpen) {
           try {
+            pendingProgrammaticBacks += 1;
+            setTimeout(() => {
+              if (pendingProgrammaticBacks > 0) pendingProgrammaticBacks -= 1;
+            }, 600);
             history.back();
-          } catch (_) {}
+          } catch (_) {
+            if (pendingProgrammaticBacks > 0) pendingProgrammaticBacks -= 1;
+          }
         }
       }
     },
@@ -48,6 +62,13 @@
      */
     hasActiveModal() {
       return modalStack.length > 0;
+    },
+
+    /**
+     * Check if a specific modal id is registered
+     */
+    hasModal(id) {
+      return modalStack.some(m => m.id === id);
     },
 
     /**
@@ -71,6 +92,13 @@
 
   // Listen to popstate (Hardware / Browser Back button)
   window.addEventListener('popstate', function(event) {
+    // Ignore programmatic history.back() triggered by unregisterModal() so switching
+    // directly from Search Modal -> Dish Detail Modal never closes the newly opened modal!
+    if (pendingProgrammaticBacks > 0) {
+      pendingProgrammaticBacks -= 1;
+      return;
+    }
+
     if (window.NutrolixBackHandler.hasActiveModal()) {
       isNavigatingBack = true;
       window.NutrolixBackHandler.closeTopModal();
@@ -113,9 +141,11 @@
     if (typeof origOpenCart === 'function') {
       window.openCartDrawer = function() {
         origOpenCart.apply(this, arguments);
-        window.NutrolixBackHandler.registerOpenModal('cartDrawer', () => {
-          if (typeof window.closeCartDrawer === 'function') window.closeCartDrawer();
-        });
+        if (!window.NutrolixBackHandler.hasModal('cartDrawer')) {
+          window.NutrolixBackHandler.registerOpenModal('cartDrawer', () => {
+            if (typeof window.closeCartDrawer === 'function') window.closeCartDrawer();
+          });
+        }
       };
     }
 
@@ -124,9 +154,11 @@
     if (typeof origOpenWishlist === 'function') {
       window.openWishlistDrawer = function() {
         origOpenWishlist.apply(this, arguments);
-        window.NutrolixBackHandler.registerOpenModal('wishlistDrawer', () => {
-          if (typeof window.closeWishlistDrawer === 'function') window.closeWishlistDrawer();
-        });
+        if (!window.NutrolixBackHandler.hasModal('wishlistDrawer')) {
+          window.NutrolixBackHandler.registerOpenModal('wishlistDrawer', () => {
+            if (typeof window.closeWishlistDrawer === 'function') window.closeWishlistDrawer();
+          });
+        }
       };
     }
 
@@ -135,20 +167,24 @@
     if (typeof origOpenSearch === 'function') {
       window.openSearchModal = function() {
         origOpenSearch.apply(this, arguments);
-        window.NutrolixBackHandler.registerOpenModal('searchModal', () => {
-          if (typeof window.closeSearchModal === 'function') window.closeSearchModal();
-        });
+        if (!window.NutrolixBackHandler.hasModal('searchModal')) {
+          window.NutrolixBackHandler.registerOpenModal('searchModal', () => {
+            if (typeof window.closeSearchModal === 'function') window.closeSearchModal();
+          });
+        }
       };
     }
 
-    // Intercept Food Detail Modal
+    // Intercept Food Detail Modal (only register if food.html didn't already register foodDishDetailModal)
     const origOpenFoodDetail = window.openFoodDetailModal;
     if (typeof origOpenFoodDetail === 'function') {
       window.openFoodDetailModal = function() {
         origOpenFoodDetail.apply(this, arguments);
-        window.NutrolixBackHandler.registerOpenModal('foodDetailModal', () => {
-          if (typeof window.closeFoodDetailModal === 'function') window.closeFoodDetailModal();
-        });
+        if (!window.NutrolixBackHandler.hasModal('foodDishDetailModal') && !window.NutrolixBackHandler.hasModal('foodDetailModal')) {
+          window.NutrolixBackHandler.registerOpenModal('foodDetailModal', () => {
+            if (typeof window.closeFoodDetailModal === 'function') window.closeFoodDetailModal();
+          });
+        }
       };
     }
 
@@ -157,9 +193,11 @@
     if (typeof origOpenImageZoom === 'function') {
       window.openImageZoom = function() {
         origOpenImageZoom.apply(this, arguments);
-        window.NutrolixBackHandler.registerOpenModal('imageZoomModal', () => {
-          if (typeof window.closeImageZoom === 'function') window.closeImageZoom();
-        });
+        if (!window.NutrolixBackHandler.hasModal('imageZoomModal')) {
+          window.NutrolixBackHandler.registerOpenModal('imageZoomModal', () => {
+            if (typeof window.closeImageZoom === 'function') window.closeImageZoom();
+          });
+        }
       };
     }
   });

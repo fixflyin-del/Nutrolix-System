@@ -690,12 +690,23 @@
       const host = window.NUTROLIX_API_HOST || '';
       if (window.location.protocol !== 'file:' || host) {
         fetch(host + '/api/nutrition-products')
-          .then(res => res.ok ? res.json() : null)
-          .then(remoteList => {
+          .then(async res => {
+            if (!res || !res.ok) return null;
+            const src = String(res.headers.get('X-Nutrolix-Catalog-Source') || '').toLowerCase();
+            return { data: await res.json(), isFallback: src === 'fallback' || src === 'error' };
+          })
+          .then(result => {
+            const remoteList = result && result.data;
+            const isFallback = Boolean(result && result.isFallback);
             if (remoteList && Array.isArray(remoteList) && remoteList.length) {
               const normalized = remoteList.map(normalizeNutroProduct).filter(Boolean);
+              const existingHasReal = Array.isArray(list) && list.some(x => (x.images || []).some(u => /^https?:\/\//i.test(u) && !u.includes('image_6061bdc8')));
+              const remoteHasReal = normalized.some(x => (x.images || []).some(u => /^https?:\/\//i.test(u) && !u.includes('image_6061bdc8')));
+              if (isFallback && existingHasReal && !remoteHasReal) return;
               window.nutroProducts = normalized;
-              try { localStorage.setItem('nutrolix_products', JSON.stringify(normalized)); } catch (_) {}
+              if (!isFallback) {
+                try { localStorage.setItem('nutrolix_products', JSON.stringify(normalized)); } catch (_) {}
+              }
               const rp = matchProductByKey(normalized, id);
               if (rp) {
                 window.currentProduct = rp;

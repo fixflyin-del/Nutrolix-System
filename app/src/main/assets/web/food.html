@@ -346,7 +346,7 @@
   </main>
 
   <!-- Dish Detail Modal (Requirement 1: Image, Title, Bullet Points, Description, Nutrition Facts, Reviews & Direct Add to Cart) -->
-  <div id="foodDishDetailModal" class="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm hidden flex items-end sm:items-center justify-center p-0 sm:p-4 transition duration-300">
+  <div id="foodDishDetailModal" class="fixed inset-0 z-[60] bg-slate-950/70 backdrop-blur-sm hidden flex items-end sm:items-center justify-center p-0 sm:p-4 transition duration-300">
     <div class="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in slide-in-from-bottom-6 duration-200">
       
       <!-- Modal Header with Close Button -->
@@ -1760,16 +1760,22 @@
       }
 
       // Show Modal
-      document.getElementById('foodDishDetailModal').classList.remove('hidden');
+      const detailModalEl = document.getElementById('foodDishDetailModal');
+      if (detailModalEl) detailModalEl.classList.remove('hidden');
       if (window.NutrolixBackHandler) {
-        window.NutrolixBackHandler.registerOpenModal('foodDishDetailModal', window.closeFoodDetailModal);
+        window.NutrolixBackHandler.registerOpenModal('foodDishDetailModal', window.closeFoodDetailModal, {
+          reuseHistoryState: Boolean(window.__nutrolixReusingModalHistory)
+        });
       }
+      window.__nutrolixReusingModalHistory = false;
     };
 
     window.closeFoodDetailModal = function() {
-      document.getElementById('foodDishDetailModal').classList.add('hidden');
+      const detailModalEl = document.getElementById('foodDishDetailModal');
+      if (detailModalEl) detailModalEl.classList.add('hidden');
       if (window.NutrolixBackHandler) {
         window.NutrolixBackHandler.unregisterModal('foodDishDetailModal');
+        window.NutrolixBackHandler.unregisterModal('foodDetailModal', { silentHistory: true });
       }
     };
 
@@ -1959,14 +1965,25 @@
       }
     };
 
-    window.closeFoodSearchModal = function() {
+    window.closeFoodSearchModal = function(opts) {
       const modal = document.getElementById('foodSearchModal');
       const backdrop = document.getElementById('foodSearchModalBackdrop');
+      const input = document.getElementById('foodSearchInput');
+      if (input && typeof input.blur === 'function') {
+        try { input.blur(); } catch (_) {}
+      }
       if (modal) modal.classList.add('hidden');
       if (backdrop) backdrop.classList.add('hidden');
       if (window.NutrolixBackHandler) {
-        window.NutrolixBackHandler.unregisterModal('foodSearchModal');
+        window.NutrolixBackHandler.unregisterModal('foodSearchModal', opts);
       }
+    };
+
+    // Seamless search-result -> dish-detail handoff (never triggers async history.back() popstate race)
+    window.openFoodDetailFromSearch = function(dishId) {
+      window.__nutrolixReusingModalHistory = true;
+      window.closeFoodSearchModal({ silentHistory: true });
+      window.openFoodDetailModal(dishId);
     };
 
     window.handleFoodSearch = function(query) {
@@ -1998,12 +2015,13 @@
       const cart = JSON.parse(localStorage.getItem('nutrolix_store_cart') || '[]');
 
       container.innerHTML = results.map(dish => {
-        const qty = cart.filter(c => c.id === dish.id).reduce((s, c) => s + (c.quantity || 1), 0);
+        const safeDishId = String(dish.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const qty = cart.filter(c => String(c.id) === String(dish.id)).reduce((s, c) => s + (c.quantity || 1), 0);
         const hasCustom = (dish.variants && dish.variants.length > 0) || (dish.addons && dish.addons.length > 0);
         const isOutOfStock = (dish.inStock === false) || String(dish.stockStatus || '').trim().toLowerCase() === 'out of stock';
         return `
           <div class="flex items-center justify-between p-2.5 ${isOutOfStock ? 'bg-rose-50/40 border-rose-200' : 'bg-slate-50 hover:bg-emerald-50/50 border-slate-200'} rounded-2xl border transition">
-            <div class="flex items-center space-x-3 cursor-pointer flex-1 min-w-0" onclick="window.closeFoodSearchModal(); window.openFoodDetailModal('${dish.id}')">
+            <div class="flex items-center space-x-3 cursor-pointer flex-1 min-w-0" onclick="window.openFoodDetailFromSearch('${safeDishId}')">
               <div class="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 shadow-sm bg-slate-100">
                 <img src="${dish.image}" onerror="window.nutrolixFallbackOnError && window.nutrolixFallbackOnError(this)" alt="${dish.name}" class="w-full h-full object-cover ${isOutOfStock ? 'grayscale-[40%] opacity-75' : ''}">
                 ${isOutOfStock ? `<div class="absolute inset-0 bg-slate-950/35 flex items-center justify-center"><span class="bg-rose-600 text-white text-[7px] font-black uppercase px-1 py-0.5 rounded">Out</span></div>` : ''}
@@ -2031,12 +2049,12 @@
                 </button>
               ` : (qty > 0 ? `
                 <div class="flex items-center space-x-1.5 bg-nutro-forest text-white rounded-lg p-0.5 px-1.5 text-xs font-black">
-                  <button onclick="window.changeFoodQuantity('${dish.id}', -1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);" class="w-5 h-5 flex items-center justify-center hover:bg-white/20 rounded">-</button>
+                  <button onclick="event.stopPropagation(); window.changeFoodQuantity('${safeDishId}', -1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);" class="w-5 h-5 flex items-center justify-center hover:bg-white/20 rounded">-</button>
                   <span class="w-4 text-center">${qty}</span>
-                  <button onclick="${hasCustom ? `window.closeFoodSearchModal(); window.openFoodDetailModal('${dish.id}')` : `window.changeFoodQuantity('${dish.id}', 1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);`}" class="w-5 h-5 flex items-center justify-center hover:bg-white/20 rounded">+</button>
+                  <button onclick="event.stopPropagation(); ${hasCustom ? `window.openFoodDetailFromSearch('${safeDishId}')` : `window.changeFoodQuantity('${safeDishId}', 1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);`}" class="w-5 h-5 flex items-center justify-center hover:bg-white/20 rounded">+</button>
                 </div>
               ` : `
-                <button onclick="${hasCustom ? `window.closeFoodSearchModal(); window.openFoodDetailModal('${dish.id}')` : `window.changeFoodQuantity('${dish.id}', 1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);`}" class="px-3 py-1 bg-nutro-forest hover:bg-nutro-dark text-white rounded-lg text-xs font-black shadow-sm transition active:scale-95">
+                <button onclick="event.stopPropagation(); ${hasCustom ? `window.openFoodDetailFromSearch('${safeDishId}')` : `window.changeFoodQuantity('${safeDishId}', 1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);`}" class="px-3 py-1 bg-nutro-forest hover:bg-nutro-dark text-white rounded-lg text-xs font-black shadow-sm transition active:scale-95">
                   + Add
                 </button>
               `)}
