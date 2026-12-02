@@ -82,28 +82,127 @@
   let pendingNativeOtpCallbacks = null;
   let hydrationPromise = null;
 
-  // Get current logged-in user profile (WhatsApp Mobile OTP / Phone Auth)
-  window.getNutrolixUser = function() {
+  function isValidIndian10(digits) {
+    return typeof digits === 'string' && /^[6-9]\d{9}$/.test(digits);
+  }
+
+  function healAndPersistProfile(rawObj, existingObj) {
+    const base = (existingObj && typeof existingObj === 'object') ? existingObj : {};
+    const src = (rawObj && typeof rawObj === 'object') ? rawObj : {};
+    const phoneDigits = clean10Phone(
+      src.verifiedPhone || src.phone || src.whatsappNumber ||
+      (String(src.uid || '').startsWith('phone_') ? String(src.uid).slice(6) : '') ||
+      base.verifiedPhone || base.phone || base.whatsappNumber ||
+      (String(base.uid || '').startsWith('phone_') ? String(base.uid).slice(6) : '')
+    );
+    if (!isValidIndian10(phoneDigits)) return null;
+    const canonicalUid = toCanonicalUid(src.uid || base.uid || '', phoneDigits);
+    const name = pickBestName(src.name, base.name);
+    const healed = {
+      ...base,
+      ...src,
+      uid: canonicalUid,
+      id: canonicalUid,
+      name,
+      phone: phoneDigits,
+      verifiedPhone: phoneDigits,
+      whatsappNumber: clean10Phone(src.whatsappNumber || base.whatsappNumber || phoneDigits) || phoneDigits,
+      photo: src.photo || base.photo || buildAvatar(name),
+      providers: ['phone'],
+      phoneVerified: true,
+      authProvider: 'phone',
+      verified: true,
+      authSession: true,
+      lastLoginAt: src.lastLoginAt || base.lastLoginAt || new Date().toISOString()
+    };
     try {
-      const p = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}');
-      const phoneDigits = clean10Phone(
-        p.verifiedPhone || p.phone || p.whatsappNumber || (String(p.uid || '').startsWith('phone_') ? String(p.uid).slice(6) : '')
+      const needsPersist = (
+        base.uid !== healed.uid ||
+        base.authSession !== true ||
+        base.authProvider !== 'phone' ||
+        (base.verified !== true && base.phoneVerified !== true) ||
+        clean10Phone(base.verifiedPhone || '') !== phoneDigits
       );
-      const hasIdentity = Boolean(
-        p &&
-        p.authSession === true &&
-        p.uid &&
-        phoneDigits.length === 10 &&
-        (p.verified === true || p.phoneVerified === true) &&
-        p.authProvider === 'phone'
-      );
-      if (hasIdentity) {
-        if (!p.phone && phoneDigits) p.phone = phoneDigits;
-        if (!p.verifiedPhone && phoneDigits) p.verifiedPhone = phoneDigits;
-        if (!p.whatsappNumber && phoneDigits) p.whatsappNumber = phoneDigits;
-        return p;
+      if (needsPersist) {
+        localStorage.setItem('nutrolix_user_profile', JSON.stringify(healed));
+      }
+      if (!localStorage.getItem('nutrolix_auth_at')) {
+        localStorage.setItem('nutrolix_auth_at', String(Date.now()));
       }
     } catch (_) {}
+    return healed;
+  }
+
+  // Get current logged-in user profile (WhatsApp Mobile OTP / Phone Auth)
+  // Auto-heals legacy sessions and dynamically recovers from AndroidNative or Firebase Auth if localStorage lost flags.
+  window.getNutrolixUser = function() {
+    let existing = {};
+    try {
+      existing = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}') || {};
+      const phoneDigits = clean10Phone(
+        existing.verifiedPhone || existing.phone || existing.whatsappNumber ||
+        (String(existing.uid || '').startsWith('phone_') ? String(existing.uid).slice(6) : '')
+      );
+      const hasValidSessionMarker = Boolean(
+        existing.authSession === true ||
+        existing.verified === true ||
+        existing.phoneVerified === true ||
+        String(existing.uid || '').startsWith('phone_') ||
+        Boolean(existing.uid && existing.lastLoginAt)
+      );
+      if (existing && isValidIndian10(phoneDigits) && hasValidSessionMarker) {
+        return healAndPersistProfile(existing, existing);
+      }
+    } catch (_) {}
+
+    // Live fallback 1: Android APK native bridge (FirebaseAuth / SharedPreferences)
+    try {
+      if (window.AndroidNative && typeof window.AndroidNative.getAuthUserJson === 'function') {
+        const raw = window.AndroidNative.getAuthUserJson();
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const nativePhone = clean10Phone(
+            parsed && (parsed.verifiedPhone || parsed.phone ||
+              (String(parsed.uid || '').startsWith('phone_') ? String(parsed.uid).slice(6) : ''))
+          );
+          if (parsed && isValidIndian10(nativePhone)) {
+            return healAndPersistProfile({
+              uid: toCanonicalUid(parsed.uid, nativePhone),
+              name: pickBestName(parsed.name, existing.name),
+              phone: nativePhone,
+              verifiedPhone: nativePhone,
+              whatsappNumber: nativePhone,
+              photo: parsed.photo || existing.photo || ''
+            }, existing);
+          }
+        }
+      }
+    } catch (_) {}
+
+    // Live fallback 2: Firebase Web SDK currentUser (phone auth or custom phone_<mobile> token)
+    try {
+      if (typeof firebase !== 'undefined' && firebase.auth) {
+        const fbUser = firebase.auth().currentUser;
+        if (fbUser) {
+          const fbPhone = clean10Phone(
+            fbUser.phoneNumber ||
+            (String(fbUser.uid || '').startsWith('phone_') ? String(fbUser.uid).slice(6) : '')
+          );
+          if (isValidIndian10(fbPhone)) {
+            return healAndPersistProfile({
+              uid: toCanonicalUid(fbUser.uid, fbPhone),
+              name: pickBestName(fbUser.displayName, existing.name),
+              email: fbUser.email || existing.email || '',
+              phone: fbPhone,
+              verifiedPhone: fbPhone,
+              whatsappNumber: fbPhone,
+              photo: fbUser.photoURL || existing.photo || ''
+            }, existing);
+          }
+        }
+      }
+    } catch (_) {}
+
     return null;
   };
 
@@ -275,6 +374,7 @@
             authSession: true
           };
           localStorage.setItem('nutrolix_user_profile', JSON.stringify(merged));
+          try { localStorage.setItem('nutrolix_auth_at', String(Date.now())); } catch (_) {}
           window.dispatchEvent(new CustomEvent('nutrolix:auth-changed', { detail: merged }));
         }
 
@@ -655,7 +755,20 @@
       const srvEpoch = Number(data && data.resetEpoch) || 0;
       const seenEpoch = Number(localStorage.getItem('nutrolix_last_reset_epoch') || 0);
       if (srvEpoch > seenEpoch) {
-        const lastAuthAt = Number(localStorage.getItem('nutrolix_auth_at') || 0);
+        // Never let a future/clock-skewed server resetEpoch silently log out an active customer
+        if (srvEpoch > Date.now() + 60000) {
+          localStorage.setItem('nutrolix_last_reset_epoch', String(srvEpoch));
+          return;
+        }
+        let profileLoginAt = 0;
+        try {
+          const curProf = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}');
+          if (curProf && curProf.lastLoginAt) {
+            const parsedTs = Date.parse(curProf.lastLoginAt);
+            if (Number.isFinite(parsedTs)) profileLoginAt = parsedTs;
+          }
+        } catch (_) {}
+        const lastAuthAt = Math.max(Number(localStorage.getItem('nutrolix_auth_at') || 0), profileLoginAt);
         const signedInAfterReset = lastAuthAt >= srvEpoch;
         clearCustomerLocalCaches(signedInAfterReset);
         if (!signedInAfterReset) {

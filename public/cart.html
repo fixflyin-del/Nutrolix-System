@@ -2666,16 +2666,27 @@
     // ========================================================
     // WHATSAPP NUMBER + OTP CHECKOUT FLOW (NO GOOGLE AUTH, NAME OPTIONAL)
     // ========================================================
-    window.openWhatsappAuthModal = function() {
+    window.openWhatsappAuthModal = function(prefillPhoneOverride = '') {
       const modal = document.getElementById('whatsappAuthModal');
       if (modal) {
-        const phonePrefill = (document.getElementById('custPhone')?.value || '').replace(/\D/g, '').slice(-10);
+        let savedProf = {};
+        try { savedProf = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}') || {}; } catch (_) {}
+        const rawCandidate =
+          prefillPhoneOverride ||
+          document.getElementById('custPhone')?.value ||
+          (selectedSavedAddress && (selectedSavedAddress.phone || selectedSavedAddress.whatsappNumber)) ||
+          savedProf.verifiedPhone ||
+          savedProf.whatsappNumber ||
+          savedProf.phone ||
+          '';
+        const phonePrefill = String(rawCandidate || '').replace(/\D/g, '').slice(-10);
         const inp = document.getElementById('checkoutOtpPhone');
-        if (inp && phonePrefill.length === 10) inp.value = phonePrefill;
+        if (inp) inp.value = /^[6-9]\d{9}$/.test(phonePrefill) ? phonePrefill : '';
         document.getElementById('checkoutOtpError')?.classList.add('hidden');
+        document.getElementById('checkoutOtpCodeGroup')?.classList.add('hidden');
         modal.classList.remove('hidden');
         setTimeout(() => {
-          if (phonePrefill.length === 10) {
+          if (/^[6-9]\d{9}$/.test(phonePrefill)) {
             window.triggerCheckoutPhoneOtp(false);
           } else {
             inp?.focus();
@@ -2738,7 +2749,7 @@
       verifyBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Verifying...</span>';
       try {
         pendingOrderConfirmAfterAuth = false;
-        const profile = await window.verifyNutrolixPhoneOtp(codeEl.value);
+        const profile = await window.verifyNutrolixPhoneOtp(codeEl.value, { skipCallback: true });
         window.onAuthSuccessCallback(profile);
       } catch (e) {
         errEl.textContent = e.message || 'Incorrect OTP. Please try again.';
@@ -2869,6 +2880,66 @@
       window.executeOrderPlacement();
     };
 
+    // Resolve authenticated customer & verified 10-digit WhatsApp number across auth bridge, Firebase, and profile
+    function resolveCheckoutAuthContext() {
+      let user = window.getNutrolixUser ? window.getNutrolixUser() : null;
+      let profile = {};
+      try { profile = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}') || {}; } catch (_) {}
+
+      const pickValid10 = (...vals) => {
+        for (const v of vals) {
+          const d = String(v || '').replace(/\D/g, '').slice(-10);
+          if (/^[6-9]\d{9}$/.test(d)) return d;
+        }
+        return '';
+      };
+
+      const uidPhone = (obj) => (obj && String(obj.uid || '').startsWith('phone_') ? String(obj.uid).slice(6) : '');
+      let verifiedPhone = user
+        ? pickValid10(user.verifiedPhone, user.phone, user.whatsappNumber, uidPhone(user))
+        : '';
+
+      // Secondary recovery if profile already has verified session flags
+      if ((!user || !verifiedPhone) && profile) {
+        const profPhone = pickValid10(profile.verifiedPhone, profile.phone, profile.whatsappNumber, uidPhone(profile));
+        const hasSessionFlag = Boolean(
+          profile.authSession === true ||
+          profile.verified === true ||
+          profile.phoneVerified === true ||
+          String(profile.uid || '').startsWith('phone_') ||
+          (profile.uid && profile.lastLoginAt)
+        );
+        if (profPhone && hasSessionFlag) {
+          verifiedPhone = profPhone;
+          user = {
+            ...profile,
+            uid: profile.uid || ('phone_' + profPhone),
+            phone: profPhone,
+            verifiedPhone: profPhone,
+            whatsappNumber: profile.whatsappNumber || profPhone,
+            authProvider: 'phone',
+            verified: true,
+            phoneVerified: true,
+            authSession: true
+          };
+          if (typeof window.saveNutrolixUser === 'function') {
+            try { user = window.saveNutrolixUser(user, { skipRemoteSync: true }); } catch (_) {}
+          }
+        }
+      }
+
+      const isAlreadyLoggedIn = Boolean(user && user.uid && /^[6-9]\d{9}$/.test(verifiedPhone));
+      const candidatePhone = pickValid10(
+        verifiedPhone,
+        document.getElementById('custPhone')?.value,
+        selectedSavedAddress && (selectedSavedAddress.phone || selectedSavedAddress.whatsappNumber),
+        profile.verifiedPhone,
+        profile.whatsappNumber,
+        profile.phone
+      );
+      return { user, profile, verifiedPhone, isAlreadyLoggedIn, candidatePhone };
+    }
+
     // Primary checkout button trigger (already-logged-in users NEVER get asked for OTP again)
     window.handleOrderCheckoutClick = function() {
       if (cart.length === 0) {
@@ -2877,14 +2948,11 @@
       }
       window.NutrolixNotifications?.ensurePermissionOnGesture?.().catch?.(() => {});
 
-      const user = window.getNutrolixUser ? window.getNutrolixUser() : null;
-      const verifiedPhone = user
-        ? String(user.verifiedPhone || user.phone || (String(user.uid || '').startsWith('phone_') ? String(user.uid).slice(6) : '')).replace(/\D/g, '').slice(-10)
-        : '';
-      const isAlreadyLoggedIn = Boolean(user && user.uid && /^[6-9]\d{9}$/.test(verifiedPhone));
+      const authCtx = resolveCheckoutAuthContext();
+      const { verifiedPhone, isAlreadyLoggedIn, candidatePhone } = authCtx;
 
       const phoneInput = document.getElementById('custPhone');
-      let phone = (phoneInput?.value || '').replace(/\D/g, '').slice(0, 10);
+      let phone = (phoneInput?.value || '').replace(/\D/g, '').slice(-10);
 
       if (isAlreadyLoggedIn) {
         if (!phone) {
@@ -2900,18 +2968,21 @@
           if (phoneInput) phoneInput.value = verifiedPhone;
         }
       } else {
-        if (!/^[6-9]\d{9}$/.test(phone)) {
-          alert('Please fill all details. Enter your 10-digit WhatsApp number first.');
-          phoneInput?.focus();
+        const formCard = document.getElementById('newAddressFormCard');
+        const isInlineFormVisible = Boolean(formCard && !formCard.classList.contains('hidden'));
+        if (isInlineFormVisible && /^[6-9]\d{9}$/.test(phone)) {
+          pendingOrderConfirmAfterAuth = false;
+          window.handleCartInlinePhoneOk(false);
           return;
         }
+        // Never trap the user on a hidden #custPhone input — open the visible WhatsApp OTP login modal directly
         pendingOrderConfirmAfterAuth = false;
-        window.handleCartInlinePhoneOk(false);
+        window.openWhatsappAuthModal(candidatePhone);
         return;
       }
 
       // Validate delivery address and PIN for already-authenticated user.
-      const profile = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}');
+      const profile = authCtx.profile || {};
       const useSaved = Boolean(!window.isAddingNewAddress && selectedSavedAddress);
       const allowProfileFallback = (!window.isAddingNewAddress && getSavedAddresses().length === 0);
       const address = (
@@ -2939,16 +3010,15 @@
       if (isExecutingOrderPlacement) return;
       if (cart.length === 0) return alert('Your cart is empty');
 
-      const user = (window.getNutrolixUser ? window.getNutrolixUser() : null) || {};
-      const profile = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}');
+      const authCtx = resolveCheckoutAuthContext();
+      const user = authCtx.user || {};
+      const profile = authCtx.profile || {};
 
       let name, recipientPhone, email, address1, city, state, pincode, gpsLat, gpsLon, googleMapsLink;
       const storeCoordsAllowed = Boolean(locationConsentGranted);
       const liveTypedName = (document.getElementById('custName')?.value || '').trim();
       const fallbackDisplayName = pickBestCartName(liveTypedName, user.name, profile.name) || 'Nutrolix Customer';
-      const verifiedPhone = String(
-        user.verifiedPhone || user.phone || (String(user.uid || '').startsWith('phone_') ? String(user.uid).slice(6) : '')
-      ).replace(/\D/g, '').slice(-10);
+      const verifiedPhone = authCtx.verifiedPhone || '';
 
       const useSaved = Boolean(!window.isAddingNewAddress && selectedSavedAddress);
       const allowProfileFallback = (!window.isAddingNewAddress && getSavedAddresses().length === 0);
@@ -2977,11 +3047,11 @@
       }
 
       const rawRecipientDigits = String(recipientPhone || '').replace(/\D/g, '').slice(-10);
-      recipientPhone = /^[6-9]\d{9}$/.test(rawRecipientDigits) ? rawRecipientDigits : (rawRecipientDigits.length === 10 ? rawRecipientDigits : verifiedPhone);
-      const phone = recipientPhone;
-      if (!user.uid || verifiedPhone.length !== 10) {
+      recipientPhone = /^[6-9]\d{9}$/.test(rawRecipientDigits) ? rawRecipientDigits : verifiedPhone;
+      const phone = verifiedPhone || recipientPhone;
+      if (!user.uid || !/^[6-9]\d{9}$/.test(verifiedPhone)) {
         pendingOrderConfirmAfterAuth = false;
-        window.handleCartInlinePhoneOk(false);
+        window.openWhatsappAuthModal(authCtx.candidatePhone || recipientPhone || '');
         return;
       }
       if (!address1 || address1.trim().length < 4 || String(pincode || '').replace(/\D/g, '').length !== 6 || !city) {
@@ -3191,11 +3261,12 @@
               idempotencyKey,
               attemptTs: Date.now(),
               uid: user.uid || '',
-              verifiedPhone: verifiedPhone || phone,
+              verifiedPhone: verifiedPhone || recipientPhone,
               totalAmount: grandTotal,
               customerName: accountCustomerName,
               customerEmail: email,
-              customerPhone: phone,
+              customerPhone: verifiedPhone || recipientPhone,
+              deliveryPhone: recipientPhone,
               items: cart,
               deliveryAddress: orderPayload.deliveryAddress,
               orderSource,
@@ -3212,14 +3283,18 @@
               appliedCoupons: couponBd.appliedCoupons
             })
           });
-          const payuData = await payuRes.json();
+          const payuData = await payuRes.json().catch(() => ({}));
           if (payuRes.ok && payuData && payuData.success) {
+            const actionUrl = String(payuData.action || '').trim();
+            if (!/^https:\/\/(secure|test)\.payu\.in\/_payment/i.test(actionUrl)) {
+              throw new Error('Invalid payment gateway URL received.');
+            }
             // Remove any leftover PayU form from a prior attempt before submitting the fresh txnid
             document.querySelectorAll('form[data-payu-form="1"]').forEach(el => el.remove());
             const form = document.createElement('form');
             form.setAttribute('data-payu-form', '1');
             form.method = 'POST';
-            form.action = payuData.action; // https://secure.payu.in/_payment
+            form.action = actionUrl;
 
             const fields = {
               key: payuData.key,
@@ -3237,7 +3312,7 @@
               const input = document.createElement('input');
               input.type = 'hidden';
               input.name = k;
-              input.value = v;
+              input.value = String(v ?? '');
               form.appendChild(input);
             }
             document.body.appendChild(form);
@@ -3252,6 +3327,16 @@
             setTimeout(() => {
               try { form.remove(); } catch (_) {}
             }, 1500);
+            // Safety recovery if browser/WebView navigation is cancelled without firing pageshow
+            setTimeout(() => {
+              if (document.visibilityState === 'visible' && isExecutingOrderPlacement) {
+                isExecutingOrderPlacement = false;
+                if (btn) {
+                  btn.disabled = false;
+                  if (typeof window.updatePaymentMethodUi === 'function') window.updatePaymentMethodUi();
+                }
+              }
+            }, 12000);
             return;
           } else {
             throw new Error((payuData && payuData.error) || 'Failed to initiate PayU payment');
@@ -3358,7 +3443,11 @@
         isExecutingOrderPlacement = false;
         if (btn) {
           btn.disabled = false;
-          btn.innerHTML = '<i class="fa-solid fa-lock text-sm mr-2"></i><span>Confirm &amp; Place Order</span>';
+          if (typeof window.updatePaymentMethodUi === 'function') {
+            window.updatePaymentMethodUi();
+          } else {
+            btn.innerHTML = '<i class="fa-solid fa-lock text-sm mr-2"></i><span>Confirm &amp; Place Order</span>';
+          }
         }
       }
     };

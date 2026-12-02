@@ -4766,7 +4766,8 @@ const server = http.createServer(async (req, res) => {
     req.on('end', async () => {
       try {
         const orderData = JSON.parse(body || '{}');
-        const orderId = orderData.orderId || ('ORD-' + Math.floor(100000 + Math.random() * 900000));
+        const rawOrderId = String(orderData.orderId || ('ORD-' + Math.floor(100000 + Math.random() * 900000))).trim();
+        const orderId = rawOrderId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48) || ('ORD-' + Math.floor(100000 + Math.random() * 900000));
         // Strictly <= 25 chars and cryptographically unique on EVERY click/retry so PayU never rejects a duplicate txnid
         const cleanOrderToken = String(orderId).replace(/[^A-Za-z0-9]/g, '').slice(-8) || 'ORDER';
         const txnid = ('NTX_' + cleanOrderToken + '_' + crypto.randomBytes(4).toString('hex').toUpperCase()).slice(0, 25);
@@ -4913,19 +4914,27 @@ const server = http.createServer(async (req, res) => {
         };
         // Keep unpaid checkout attempts outside the customer/admin orders collection.
         // They become real orders only after a verified PayU success callback.
-        const persistResults = await Promise.all([
+        const txnRecord = {
+          txnid,
+          orderId,
+          uid: canonicalUid,
+          customerPhone: phone,
+          customerEmail: normalizeEmail(email),
+          amount,
+          paymentStatus: 'PAYMENT_PENDING',
+          createdAt: pendingOrder.createdAt
+        };
+        let persistResults = await Promise.all([
           nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${orderId}`, pendingOrder),
-          nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, {
-            txnid,
-            orderId,
-            uid: canonicalUid,
-            customerPhone: phone,
-            customerEmail: normalizeEmail(email),
-            amount,
-            paymentStatus: 'PAYMENT_PENDING',
-            createdAt: pendingOrder.createdAt
-          })
+          nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, txnRecord)
         ]);
+        if (!persistResults.every(result => result && result.anySuccess)) {
+          await new Promise(resolve => setTimeout(resolve, 250));
+          persistResults = await Promise.all([
+            nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${orderId}`, pendingOrder),
+            nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, txnRecord)
+          ]);
+        }
         if (!persistResults.every(result => result && result.anySuccess)) {
           throw new Error('Unable to securely save pending payment. Please retry payment.');
         }
@@ -4963,37 +4972,44 @@ const server = http.createServer(async (req, res) => {
         const querystring = require('querystring');
         const params = querystring.parse(body);
 
-        const status = params.status;
-        const txnid = params.txnid;
+        const status = String(params.status || '').trim();
+        const txnid = String(params.txnid || '').trim();
+        const safeTxnid = /^[A-Za-z0-9_-]{1,64}$/.test(txnid) ? txnid : '';
         const amount = params.amount;
         const productinfo = params.productinfo;
         const firstname = params.firstname;
         const email = params.email;
-        const receivedHash = params.hash;
+        const receivedHash = String(params.hash || '').trim().toLowerCase();
         const mihpayid = params.mihpayid || '';
 
         const resHashString = `${PAYU_SALT}|${status}|||||||||||${email}|${firstname}|${productinfo}|${amount}|${txnid}|${PAYU_KEY}`;
-        const calculatedHash = crypto.createHash('sha512').update(resHashString).digest('hex');
+        const calculatedHash = crypto.createHash('sha512').update(resHashString).digest('hex').toLowerCase();
+        const hashMatches = Boolean(
+          receivedHash &&
+          receivedHash.length === calculatedHash.length &&
+          crypto.timingSafeEqual(Buffer.from(receivedHash, 'utf8'), Buffer.from(calculatedHash, 'utf8'))
+        );
 
         const ordersFile = path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json');
         let orders = safeReadJson(ordersFile, []);
         if (!Array.isArray(orders)) orders = [];
-        const orderIdx = orders.findIndex(o => o.txnid === txnid);
-        let orderId = txnid && txnid.includes('_') ? txnid.split('_')[1] : '';
+        const orderIdx = safeTxnid ? orders.findIndex(o => o.txnid === safeTxnid) : -1;
+        let orderId = safeTxnid && safeTxnid.includes('_') ? safeTxnid.split('_')[1] : '';
         let targetOrder = null;
         let txnDoc = null;
-        if (txnid) {
-          txnDoc = await nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${txnid}`);
+        if (safeTxnid) {
+          txnDoc = await nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${safeTxnid}`);
           if (txnDoc && txnDoc.orderId) orderId = String(txnDoc.orderId);
         }
-        if (orderId) {
-          targetOrder = await nutrolixCore.firestoreGetFirstAvailable(`payuPendingOrders/${orderId}`);
+        const safeOrderId = /^[A-Za-z0-9_-]{1,64}$/.test(String(orderId || '')) ? String(orderId) : '';
+        if (safeOrderId) {
+          targetOrder = await nutrolixCore.firestoreGetFirstAvailable(`payuPendingOrders/${safeOrderId}`);
         }
         // Backward compatibility for payments initiated before this fix.
         if (!targetOrder && orderIdx >= 0) targetOrder = orders[orderIdx];
-        if (!targetOrder && orderId) {
-          const legacyOrder = await nutrolixCore.firestoreGetFirstAvailable(`orders/${orderId}`);
-          if (legacyOrder && legacyOrder.txnid === txnid &&
+        if (!targetOrder && safeOrderId) {
+          const legacyOrder = await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`);
+          if (legacyOrder && legacyOrder.txnid === safeTxnid &&
               String(legacyOrder.paymentStatus || '').toUpperCase().includes('PENDING')) {
             targetOrder = legacyOrder;
           }
@@ -5001,8 +5017,8 @@ const server = http.createServer(async (req, res) => {
         const amountMatches = targetOrder &&
           Number(targetOrder.amount || targetOrder.grandTotal || targetOrder.total).toFixed(2) === Number(amount).toFixed(2);
         const verifiedSuccess = status === 'success' &&
-          receivedHash === calculatedHash &&
-          Boolean(txnid && orderId && targetOrder && targetOrder.txnid === txnid && amountMatches);
+          hashMatches &&
+          Boolean(safeTxnid && safeOrderId && targetOrder && targetOrder.txnid === safeTxnid && amountMatches);
 
         if (verifiedSuccess) {
           const confirmedNowMs = Date.now();
@@ -5072,15 +5088,15 @@ const server = http.createServer(async (req, res) => {
           res.writeHead(302, { 'Location': `/orders.html?orderId=${encodeURIComponent(confirmedOrder.orderId || orderId)}&payment=success` });
           res.end();
         } else {
-          if (orderId && txnid) {
+          if (safeOrderId && safeTxnid) {
             const failedAt = new Date().toISOString();
             await Promise.all([
-              nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, {
+              nutrolixCore.firestorePatchBothDbs(`payuTransactions/${safeTxnid}`, {
                 paymentStatus: 'PAYMENT_FAILED',
                 failureReason: String(params.error_Message || params.error || 'Payment cancelled or failed').slice(0, 240),
                 updatedAt: failedAt
               }),
-              nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${orderId}`, {
+              nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${safeOrderId}`, {
                 paymentStatus: 'PAYMENT_FAILED',
                 status: 'Payment Failed',
                 statusUpdatedAt: failedAt
@@ -5093,7 +5109,7 @@ const server = http.createServer(async (req, res) => {
               orders[orderIdx].status = 'Payment Failed';
               orders[orderIdx].statusUpdatedAt = failedAt;
               safeWriteJson(ordersFile, orders);
-              await nutrolixCore.firestorePatchBothDbs(`orders/${orderId}`, {
+              await nutrolixCore.firestorePatchBothDbs(`orders/${safeOrderId}`, {
                 paymentStatus: 'PAYMENT_FAILED',
                 status: 'Payment Failed',
                 statusUpdatedAt: failedAt
@@ -5779,6 +5795,10 @@ const server = http.createServer(async (req, res) => {
       const fsEpoch = Number(fsReset && fsReset.resetEpoch) || 0;
       if (fsEpoch > resetEpoch) resetEpoch = fsEpoch;
     } catch (_) {}
+    // Ignore future/clock-skewed resetEpoch so real user sessions are never wiped by container clock drift
+    if (resetEpoch > Date.now() + 5 * 60 * 1000) {
+      resetEpoch = 0;
+    }
     RESET_STATE_MEM_CACHE.epoch = resetEpoch;
     RESET_STATE_MEM_CACHE.ts = Date.now();
     res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
