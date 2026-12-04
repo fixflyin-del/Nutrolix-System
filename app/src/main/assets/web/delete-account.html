@@ -23,19 +23,19 @@
 <label for="phone">Registered WhatsApp mobile number</label>
 <input id="phone" name="phone" type="tel" inputmode="tel" placeholder="+91 9876543210" required maxlength="16">
 <label for="email">Email address (optional)</label>
-<input id="email" name="email" type="email" placeholder="you@example.com">
+<input id="email" name="email" type="email" placeholder="yourname@gmail.com">
 <label for="details">Additional details (optional)</label>
 <textarea id="details" name="details" rows="3" placeholder="Any details that can help us identify your account"></textarea>
 <button type="submit">Request account deletion</button>
 </form>
-<p class="small">Submitting opens your email app with a pre-filled deletion request. You must send the email to complete the request. If your email app does not open, email <a href="mailto:support@nutrolix.com">support@nutrolix.com</a> with the subject “Nutrolix Account Deletion Request” and your registered mobile number.</p>
+<p class="small">Submitting opens your email app with a pre-filled deletion request. You must send the email to complete the request. If your email app does not open, email <a href="mailto:nutrolix.in@gmail.com">nutrolix.in@gmail.com</a> with the subject “Nutrolix Account Deletion Request” and your registered mobile number.</p>
 <h2>What will be deleted?</h2>
 <ul><li>Your Nutrolix customer account/profile and associated login identity.</li><li>Saved delivery addresses and other account profile information associated with your account.</li><li>Other personal information that is not required to be retained for a lawful business purpose.</li></ul>
 <h2>What may be retained?</h2>
 <p>Order, payment, invoice, tax, refund, dispute, fraud-prevention and accounting records may be retained where required by applicable law or for legitimate legal and security purposes. Such records will be restricted and retained only for the applicable retention period.</p>
 <h2>Processing time</h2>
 <p>We will acknowledge your request and process verified deletion requests within 30 days, unless additional verification is needed or a longer period is permitted or required by law. If some records must be retained, we will explain the applicable reason.</p>
-<p class="small">For help, contact <a href="mailto:support@nutrolix.com">support@nutrolix.com</a>.</p>
+<p class="small">For help, contact <strong>Nutrolix Wellness</strong> at <a href="mailto:nutrolix.in@gmail.com">nutrolix.in@gmail.com</a>.</p>
 </section></main>
 <script>
 document.getElementById('deleteForm').addEventListener('submit',function(e){
@@ -43,8 +43,8 @@ document.getElementById('deleteForm').addEventListener('submit',function(e){
  const phone=document.getElementById('phone').value.trim();
  const email=document.getElementById('email').value.trim();
  const details=document.getElementById('details').value.trim();
- const body='I request deletion of my Nutrolix customer account and associated personal data.\\n\\nRegistered WhatsApp mobile number: '+phone+'\\nEmail: '+(email||'Not provided')+'\\nAdditional details: '+(details||'None')+'\\n\\nI understand Nutrolix may contact me to verify account ownership and may retain records where required by law.';
- const url='mailto:support@nutrolix.com?subject='+encodeURIComponent('Nutrolix Account Deletion Request')+'&body='+encodeURIComponent(body);
+ const body='I request deletion of my Nutrolix customer account and associated personal data.\\n\\nRegistered WhatsApp mobile number: '+phone+'\\nEmail: '+(email||'Not provided')+'\\nAdditional details: '+(details||'None')+'\\n\\nI understand Nutrolix Wellness may contact me to verify account ownership and may retain records where required by law.';
+ const url='mailto:nutrolix.in@gmail.com?subject='+encodeURIComponent('Nutrolix Account Deletion Request')+'&body='+encodeURIComponent(body);
  window.location.href=url;
 });
 </script></body></html>

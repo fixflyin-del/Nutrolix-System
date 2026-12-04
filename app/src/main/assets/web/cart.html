@@ -222,8 +222,8 @@
     </div>
 
     <div class="p-3 bg-slate-50 border-t border-slate-200 text-center text-[10px] text-slate-400 space-y-0.5">
-      <div class="font-bold text-slate-700">FSSAI Central Lic. # 21526024003044</div>
-      <div>Nutrolix Wellness Pvt. Ltd. • ISO 9001:2015</div>
+      <div class="font-bold text-slate-700">Nutrolix Wellness (Proprietorship)</div>
+      <div>GSTIN: 27DIGPA0882P1ZW</div>
     </div>
   </div>
 
@@ -295,6 +295,38 @@
       <div id="cartOfferProgressBanner" class="lg:col-span-3 hidden rounded-2xl bg-gradient-to-r from-[#e5fbd6] via-[#effcf4] to-[#fff7cc] border border-emerald-200/80 p-4 sm:p-5 shadow-sm">
         <div id="cartOfferProgressList" class="space-y-3.5">
           <!-- Dynamically populated by renderOfferProgressBars() -->
+        </div>
+        <!-- Mini Custom Coupon Input Box (Web & Android App) -->
+        <div class="mt-3 pt-2.5 border-t border-emerald-200/70 flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5 bg-white/95 border border-emerald-200/90 focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-200/70 rounded-xl p-1 pl-2.5 shadow-xs flex-1 min-w-[215px] max-w-sm transition">
+            <i class="fa-solid fa-ticket text-emerald-600 text-xs shrink-0"></i>
+            <input
+              type="text"
+              id="couponInput"
+              placeholder="Enter Custom coupon here"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              maxlength="32"
+              aria-label="Enter Custom coupon here"
+              oninput="this.value = this.value.toUpperCase().replace(/\s+/g, '')"
+              onkeydown="if (event.key === 'Enter') { event.preventDefault(); applyCoupon(); }"
+              class="flex-1 min-w-0 bg-transparent text-xs font-extrabold text-slate-900 placeholder:text-slate-400 placeholder:font-semibold tracking-wide focus:outline-none py-1"
+            >
+            <button
+              type="button"
+              id="applyCustomCouponBtn"
+              onclick="applyCoupon()"
+              class="px-3 py-1.5 rounded-lg bg-[#05442e] hover:bg-emerald-800 text-lime-300 text-[11px] font-black tracking-wide shadow-xs transition active:scale-95 cursor-pointer shrink-0"
+            >
+              Apply
+            </button>
+          </div>
+          <div id="appliedCustomCouponChip" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-700 text-white text-[11px] font-black shadow-xs">
+            <i class="fa-solid fa-circle-check text-lime-300 text-xs"></i>
+            <span id="appliedCustomCouponChipText">Applied</span>
+            <button type="button" onclick="window.removeOfferProgressCoupon()" title="Remove coupon" aria-label="Remove coupon" class="ml-0.5 w-4 h-4 rounded-full bg-emerald-900/70 hover:bg-emerald-950 text-emerald-100 inline-flex items-center justify-center text-[11px] leading-none cursor-pointer">×</button>
+          </div>
         </div>
         <div id="offerProgressFeedback" class="hidden mt-2.5 pt-2 border-t border-emerald-200/70 text-xs font-bold"></div>
       </div>
@@ -598,11 +630,29 @@
             </div>
             <div class="flex flex-col items-center">
               <i class="fa-solid fa-truck-fast text-emerald-600 text-base mb-1"></i>
-              <span>Direct Dispatch</span>
+              <span>Pan-India Delivery</span>
             </div>
             <div class="flex flex-col items-center">
               <i class="fa-solid fa-star text-amber-500 text-base mb-1"></i>
               <span>4.9★ Customer Rated</span>
+            </div>
+          </div>
+
+          <!-- Merchant Identity & Policy Disclosures (PayU Compliance) -->
+          <div class="pt-3 border-t border-slate-100 space-y-1.5 text-[10px] text-slate-500 leading-relaxed text-center">
+            <div class="font-bold text-slate-700">
+              Sold by <span class="text-emerald-800">Nutrolix Wellness</span> (Proprietorship) • GSTIN: 27DIGPA0882P1ZW
+            </div>
+            <div>
+              By placing an order, you agree to our
+              <a href="terms.html" class="text-emerald-700 font-bold hover:underline">Terms</a>,
+              <a href="privacy.html" class="text-emerald-700 font-bold hover:underline">Privacy</a>,
+              <a href="shipping.html" class="text-emerald-700 font-bold hover:underline">Shipping</a>,
+              <a href="refund.html" class="text-emerald-700 font-bold hover:underline">Return &amp; Refund</a> &amp;
+              <a href="cancellation.html" class="text-emerald-700 font-bold hover:underline">Cancellation</a> Policies.
+            </div>
+            <div>
+              Support: <a href="mailto:nutrolix.in@gmail.com" class="text-emerald-700 font-semibold hover:underline">nutrolix.in@gmail.com</a>
             </div>
           </div>
 
@@ -1425,8 +1475,10 @@
             firstOrderOnly: Boolean(srvCoupon.firstOrderOnly || isFirstOrderCouponCodeOrTitle(srvCoupon.code, srvCoupon.title)),
             hideAtCheckout: Boolean(srvCoupon.hideAtCheckout),
             discountPercent: srvCoupon.type === 'percentage' ? Number(srvCoupon.value || 0) : 0,
-            appOnly: Boolean(srvCoupon.appOnly)
+            appOnly: Boolean(srvCoupon.appOnly),
+            serverVerified: true
           };
+          if (inp && explicitCode === undefined) inp.value = '';
           const bd = getCombinedCouponBreakdown(subtotal);
           const extraAmt = Number(valData.promoDiscount !== undefined ? valData.promoDiscount : bd.promoDiscount);
           const totalAmt = Number(valData.totalDiscount !== undefined ? valData.totalDiscount : bd.totalDiscount);
@@ -1488,11 +1540,14 @@
 
       // Revoke additional coupon if admin removed it, disabled it, or it is APP10 (handled by appliedAppCoupon)
       if (appliedCoupon) {
-        const liveMatch = getStoreCoupons().find(c => c.code === appliedCoupon.code && c.active !== false);
-        if (!liveMatch || appliedCoupon.code === 'APP10') {
+        const allLiveCoupons = getStoreCoupons();
+        const exactEntry = allLiveCoupons.find(c => c.code === appliedCoupon.code) || null;
+        const liveMatch = exactEntry && exactEntry.active !== false ? exactEntry : null;
+        const disabledExplicitly = Boolean(exactEntry && exactEntry.active === false);
+        if (appliedCoupon.code === 'APP10' || disabledExplicitly || (!liveMatch && !appliedCoupon.serverVerified)) {
           appliedCoupon = null;
           setOfferProgressFeedback('');
-        } else if ((liveMatch.firstOrderOnly || appliedCoupon.firstOrderOnly) && customerOrderHistoryState.hasPriorOrders) {
+        } else if (((liveMatch && liveMatch.firstOrderOnly) || appliedCoupon.firstOrderOnly) && customerOrderHistoryState.hasPriorOrders) {
           appliedCoupon = null;
           setOfferProgressFeedback('');
         }
@@ -1577,6 +1632,10 @@
     window.removeOfferProgressCoupon = function() {
       const removedCode = appliedCoupon ? appliedCoupon.code : '';
       appliedCoupon = null;
+      const inp = document.getElementById('couponInput');
+      if (inp && removedCode && inp.value.trim().toUpperCase() === removedCode) {
+        inp.value = '';
+      }
       const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
       const bd = getCombinedCouponBreakdown(subtotal);
       if (bd.appCoupon && removedCode) {
@@ -1700,6 +1759,21 @@
           </div>
         </div>
       `).join('');
+
+      // Sync applied custom/promo coupon chip next to mini custom coupon input box
+      const chipEl = document.getElementById('appliedCustomCouponChip');
+      const chipTextEl = document.getElementById('appliedCustomCouponChipText');
+      if (chipEl && chipTextEl) {
+        if (appliedCoupon && appliedCoupon.code) {
+          const discAmt = calcSingleCouponDiscount(appliedCoupon, subtotal);
+          chipTextEl.textContent = discAmt > 0
+            ? `${appliedCoupon.code} (-₹${discAmt})`
+            : `${appliedCoupon.code} Applied`;
+          chipEl.classList.remove('hidden');
+        } else {
+          chipEl.classList.add('hidden');
+        }
+      }
 
       banner.classList.remove('hidden');
     }

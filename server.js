@@ -115,7 +115,7 @@ const VAPID_PRIVATE_KEY = String(
 if (webpush) {
   try {
     webpush.setVapidDetails(
-      'mailto:support@nutrolix.in',
+      'mailto:nutrolix.in@gmail.com',
       VAPID_PUBLIC_KEY,
       VAPID_PRIVATE_KEY
     );
