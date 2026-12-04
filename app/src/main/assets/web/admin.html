@@ -241,7 +241,7 @@
 
         <div class="flex items-center justify-between px-2 text-[11px] font-black uppercase tracking-wider text-slate-400">
           <span>Main Navigation</span>
-          <span class="text-[9px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500 font-bold">10 Modules</span>
+          <span class="text-[9px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500 font-bold">11 Modules</span>
         </div>
 
         <nav class="space-y-1" id="adminSidebarNav">
@@ -252,6 +252,15 @@
               <span class="truncate">All Orders & Shipping</span>
             </div>
             <span id="packagedOrderCountBadge" class="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-black">0</span>
+          </button>
+
+          <!-- 1b. Payments, Profit & Investment Ledger -->
+          <button onclick="window.switchTab('payments')" id="tabBtn-payments" class="tab-btn w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 flex items-center justify-between transition">
+            <div class="flex items-center space-x-2.5 truncate">
+              <i class="fa-solid fa-indian-rupee-sign text-emerald-600 text-sm"></i>
+              <span class="truncate">Payments &amp; Profit</span>
+            </div>
+            <span id="paymentsCountBadge" class="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded-full font-black">0</span>
           </button>
 
           <!-- 2. Packaged Products Catalog (5 Images) -->
@@ -384,7 +393,7 @@
 
       <!-- Compact Single-Row KPI Strip (Slim on Mobile, Full Grid on Desktop) -->
       <div class="grid grid-cols-3 md:grid-cols-5 gap-2 sm:gap-3.5 mb-3 sm:mb-5">
-        <div class="bg-white rounded-2xl px-2.5 py-2 sm:p-3.5 shadow-xs border border-slate-200/80 flex items-center justify-between gap-1.5">
+        <div onclick="window.switchTab('payments')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.switchTab('payments');}" role="button" tabindex="0" title="Open Payments & Profit Dashboard" class="bg-white rounded-2xl px-2.5 py-2 sm:p-3.5 shadow-xs border border-slate-200/80 hover:border-emerald-400 hover:shadow-md active:scale-[0.98] transition cursor-pointer flex items-center justify-between gap-1.5">
           <div class="min-w-0">
             <p class="text-[9px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-wider truncate">Sales</p>
             <p id="kpiRevenue" class="text-sm sm:text-xl font-black text-slate-900 leading-tight truncate">₹0</p>
@@ -414,7 +423,7 @@
           </div>
         </div>
 
-        <div class="hidden md:flex bg-white rounded-2xl p-3.5 shadow-xs border border-slate-200/80 items-center justify-between gap-2">
+        <div onclick="window.switchTab('users')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.switchTab('users');}" role="button" tabindex="0" title="Open Registered Users" class="hidden md:flex bg-white rounded-2xl p-3.5 shadow-xs border border-slate-200/80 hover:border-indigo-400 hover:shadow-md active:scale-[0.98] transition cursor-pointer items-center justify-between gap-2">
           <div class="min-w-0">
             <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider truncate">Users</p>
             <p id="kpiTotalUsers" class="text-xl font-black text-indigo-600 leading-tight">0</p>
@@ -1064,6 +1073,154 @@
             <span class="text-[11px] font-bold text-slate-400">Served dynamically on https://nutrolix.in</span>
           </div>
           <div id="seoPagesEditorList" class="space-y-3"></div>
+        </div>
+      </div>
+
+      <!-- TAB: PAYMENTS, NET PROFIT & TOTAL INVESTMENT LEDGER -->
+      <div id="tabContent-payments" class="p-3 sm:p-6 hidden space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-black text-slate-900 flex flex-wrap items-center gap-2">
+              <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 inline-flex items-center justify-center text-sm">
+                <i class="fa-solid fa-indian-rupee-sign"></i>
+              </span>
+              <span>Payments &amp; Net Profit</span>
+              <span id="paymentLedgerSaveStatus" class="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full font-bold">Live Synced</span>
+            </h2>
+            <p class="text-xs text-slate-500 mt-0.5">Enter Food Cost &amp; Delivery Charge per order to auto-calculate Net Profit and track Marketing &amp; Other investments.</p>
+          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <input type="text" id="paymentLedgerSearch" oninput="window.renderPaymentsTab()" placeholder="Search item, order ID, customer..." class="w-full sm:w-64 px-3.5 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+          </div>
+        </div>
+
+        <!-- Top Colourful Summary Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-4">
+          <!-- 1. Total Sell Card -->
+          <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-600 text-white shadow-lg shadow-emerald-600/20">
+            <div class="absolute -right-5 -top-5 w-24 h-24 rounded-full bg-white/10 pointer-events-none"></div>
+            <div class="relative flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-100">Total Sell</p>
+                <p id="payTotalSell" class="text-2xl sm:text-3xl font-black tracking-tight mt-1">₹0</p>
+              </div>
+              <div class="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center text-lg shrink-0">
+                <i class="fa-solid fa-sack-dollar"></i>
+              </div>
+            </div>
+            <div class="relative mt-3 pt-2.5 border-t border-white/20 flex flex-wrap items-center gap-2 text-[11px] font-bold text-emerald-50">
+              <span id="payOrderCount" class="bg-white/15 px-2 py-0.5 rounded-full">0 Orders</span>
+              <span id="payOnlineSplit" class="bg-white/15 px-2 py-0.5 rounded-full">Online: ₹0</span>
+              <span id="payCodSplit" class="bg-white/15 px-2 py-0.5 rounded-full">COD: ₹0</span>
+            </div>
+          </div>
+
+          <!-- 2. Total Profit Card -->
+          <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-600 text-white shadow-lg shadow-indigo-600/20">
+            <div class="absolute -right-5 -top-5 w-24 h-24 rounded-full bg-white/10 pointer-events-none"></div>
+            <div class="relative flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-100">Total Profit</p>
+                <p id="payTotalProfit" class="text-2xl sm:text-3xl font-black tracking-tight mt-1">₹0</p>
+              </div>
+              <div class="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center text-lg shrink-0">
+                <i class="fa-solid fa-chart-line"></i>
+              </div>
+            </div>
+            <div class="relative mt-3 pt-2.5 border-t border-white/20 flex flex-wrap items-center gap-2 text-[11px] font-bold text-indigo-50">
+              <span id="payTotalFoodCost" class="bg-white/15 px-2 py-0.5 rounded-full">Food: ₹0</span>
+              <span id="payTotalDeliveryCost" class="bg-white/15 px-2 py-0.5 rounded-full">Delivery: ₹0</span>
+              <span id="payProfitAfterInv" class="bg-white/20 px-2 py-0.5 rounded-full">After Inv: ₹0</span>
+            </div>
+          </div>
+
+          <!-- 3. Total Investment Card (Editable: Marketing & Others) -->
+          <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 text-white shadow-lg shadow-orange-500/20">
+            <div class="absolute -right-5 -top-5 w-24 h-24 rounded-full bg-white/10 pointer-events-none"></div>
+            <div class="relative flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-[11px] font-extrabold uppercase tracking-wider text-amber-100">Total Investment</p>
+                <p class="text-[10px] font-semibold text-white/85">Marketing &amp; Others</p>
+                <p id="payTotalInvestment" class="text-2xl sm:text-3xl font-black tracking-tight mt-0.5">₹0</p>
+              </div>
+              <div class="flex flex-col items-end gap-1.5 shrink-0">
+                <button type="button" onclick="window.toggleInvestmentEditor('add')" class="px-2.5 py-1.5 rounded-xl bg-white text-orange-600 hover:bg-amber-50 font-black text-[11px] shadow-sm transition active:scale-95 flex items-center gap-1 cursor-pointer">
+                  <i class="fa-solid fa-plus text-[10px]"></i>
+                  <span>Add</span>
+                </button>
+                <button type="button" onclick="window.toggleInvestmentEditor('edit')" class="px-2.5 py-1 rounded-xl bg-white/20 hover:bg-white/30 text-white font-bold text-[10px] transition active:scale-95 flex items-center gap-1 cursor-pointer">
+                  <i class="fa-solid fa-pen text-[9px]"></i>
+                  <span>Edit Total</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Inline Add Investment Panel -->
+            <div id="investmentAddBox" class="hidden relative mt-3 pt-2.5 border-t border-white/25 space-y-2">
+              <div class="grid grid-cols-5 gap-1.5">
+                <input id="invAddLabelInput" type="text" maxlength="80" placeholder="Marketing / Others" value="Marketing & Others" class="col-span-3 px-2.5 py-1.5 rounded-xl bg-white text-slate-900 text-xs font-semibold outline-none placeholder:text-slate-400">
+                <input id="invAddAmountInput" type="number" min="0" step="1" inputmode="decimal" placeholder="₹ Amount" class="col-span-2 px-2.5 py-1.5 rounded-xl bg-white text-slate-900 text-xs font-black outline-none placeholder:text-slate-400">
+              </div>
+              <div class="flex items-center justify-end gap-1.5">
+                <button type="button" onclick="window.toggleInvestmentEditor('close')" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold cursor-pointer">Cancel</button>
+                <button type="button" onclick="window.submitAddInvestment()" class="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black shadow cursor-pointer">+ Add Amount</button>
+              </div>
+            </div>
+
+            <!-- Inline Direct Edit Total Investment Panel -->
+            <div id="investmentEditBox" class="hidden relative mt-3 pt-2.5 border-t border-white/25 space-y-2">
+              <div class="flex items-center gap-1.5">
+                <input id="invEditTotalInput" type="number" min="0" step="1" inputmode="decimal" placeholder="Enter exact total ₹" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white text-slate-900 text-xs font-black outline-none">
+                <button type="button" onclick="window.submitEditInvestmentTotal()" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black shadow shrink-0 cursor-pointer">Save</button>
+                <button type="button" onclick="window.toggleInvestmentEditor('close')" class="px-2 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold shrink-0 cursor-pointer">✕</button>
+              </div>
+            </div>
+
+            <!-- Investment Entries History Toggle -->
+            <div id="investmentHistoryFooter" class="relative mt-3 pt-2 border-t border-white/20 flex items-center justify-between text-[11px] font-bold text-amber-50">
+              <span id="payInvestmentCount">0 entries added</span>
+              <button type="button" onclick="window.toggleInvestmentHistoryList()" class="underline hover:text-white text-[11px] font-extrabold cursor-pointer">View History</button>
+            </div>
+            <div id="investmentHistoryList" class="hidden relative mt-2 max-h-36 overflow-y-auto space-y-1.5 pr-0.5"></div>
+          </div>
+        </div>
+
+        <!-- Received Payments Column Table -->
+        <div class="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+          <div class="px-4 py-3 bg-slate-50/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs sm:text-sm font-black text-slate-800 flex items-center gap-2">
+              <i class="fa-solid fa-table-list text-emerald-600"></i>
+              <span>Received Payments Breakdown</span>
+            </h3>
+            <span class="text-[11px] font-semibold text-slate-500">Net Profit = Order Amount − Food Cost − Delivery Charge</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[700px] text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-50 text-slate-500 font-extrabold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+                  <th class="p-3.5 w-[36%]">Item Name</th>
+                  <th class="p-3.5 text-right w-[15%]">Order Amount</th>
+                  <th class="p-3.5 text-right w-[17%]">Food Cost</th>
+                  <th class="p-3.5 text-right w-[17%]">Delivery Charge</th>
+                  <th class="p-3.5 text-right w-[15%]">Net Profit</th>
+                </tr>
+              </thead>
+              <tbody id="paymentsTableBody" class="divide-y divide-slate-100 bg-white">
+                <tr>
+                  <td colspan="5" class="p-6 text-center text-slate-400 font-semibold">Loading received payments...</td>
+                </tr>
+              </tbody>
+              <tfoot id="paymentsTableFoot" class="bg-slate-50/90 border-t-2 border-slate-200 font-black text-slate-900 text-xs">
+                <tr>
+                  <td class="p-3.5 uppercase tracking-wider text-[11px] text-slate-600">Total</td>
+                  <td id="payFootSell" class="p-3.5 text-right text-slate-900">₹0</td>
+                  <td id="payFootFood" class="p-3.5 text-right text-amber-700">₹0</td>
+                  <td id="payFootDelivery" class="p-3.5 text-right text-orange-700">₹0</td>
+                  <td id="payFootProfit" class="p-3.5 text-right text-emerald-700">₹0</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -2718,7 +2875,7 @@
       });
       const activeBtn = document.getElementById('tabBtn-' + tabId);
       if (activeBtn) activeBtn.className = 'tab-btn w-full px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200/60 shadow-xs flex items-center justify-between transition';
-      ['orders', 'menu', 'banners', 'coupons', 'reviews', 'settings', 'seo', 'users', 'packaged-products', 'packaged-orders', 'food-menu', 'notifications', 'google-profile', 'video-reviews', 'blogs'].forEach(id => {
+      ['orders', 'menu', 'banners', 'coupons', 'reviews', 'settings', 'seo', 'users', 'payments', 'packaged-products', 'packaged-orders', 'food-menu', 'notifications', 'google-profile', 'video-reviews', 'blogs'].forEach(id => {
         const el = document.getElementById('tabContent-' + id);
         if (el) el.classList.add('hidden');
       });
@@ -2726,10 +2883,9 @@
       if (target) target.classList.remove('hidden');
 
       // Sync Bottom Navigation Bar active state
-      const bottomPrimaryTabs = ['packaged-orders', 'food-menu', 'packaged-products', 'settings'];
       document.querySelectorAll('[data-bottom-tab]').forEach(btn => {
         const key = btn.getAttribute('data-bottom-tab');
-        const isActive = (key === tabId) || (key === 'more' && !bottomPrimaryTabs.includes(tabId));
+        const isActive = (key === tabId);
         btn.classList.toggle('text-emerald-700', isActive);
         btn.classList.toggle('text-slate-500', !isActive);
         const pill = btn.querySelector('[data-bottom-pill]');
@@ -2744,6 +2900,10 @@
       window.closeAdminSidebar();
 
       if (tabId === 'packaged-orders') window.loadPackagedOrders();
+      if (tabId === 'payments') {
+        window.renderPaymentsTab();
+        window.loadPaymentLedger();
+      }
       if (tabId === 'packaged-products') window.loadPackagedProducts();
       if (tabId === 'food-menu') {
         window.loadFoodMenuAdmin();
@@ -3988,6 +4148,7 @@
       window.updateKPIs();
       window.updateOrderFilterCounts();
       window.renderPackagedOrdersTable();
+      if (typeof window.renderPaymentsTab === 'function') window.renderPaymentsTab();
       // Merge locally without triggering redundant /api/users Firestore scans on every order tick
       if (typeof window.mergeAndRenderUsers === 'function') window.mergeAndRenderUsers();
 
@@ -8509,6 +8670,7 @@
 
       window.loadPackagedProducts();
       window.loadPackagedOrders();
+      window.loadPaymentLedger();
       window.loadFoodMenuAdmin();
       window.loadNotificationHistory();
       window.loadBlogsAdmin();
@@ -8704,6 +8866,519 @@
         window.initNutrolixAdmin();
       }, 20);
     }
+    // =========================================================================
+    // PAYMENTS, NET PROFIT & TOTAL INVESTMENT LEDGER (FIRESTORE + LOCAL SYNCED)
+    // =========================================================================
+    window.adminPaymentLedger = (() => {
+      try {
+        const cached = JSON.parse(localStorage.getItem('nutrolix_admin_payment_ledger') || 'null');
+        if (cached && typeof cached === 'object') {
+          return {
+            orderCosts: (cached.orderCosts && typeof cached.orderCosts === 'object') ? cached.orderCosts : {},
+            investment: (cached.investment && typeof cached.investment === 'object')
+              ? {
+                  total: Number(cached.investment.total) || 0,
+                  entries: Array.isArray(cached.investment.entries) ? cached.investment.entries : [],
+                  updatedAt: cached.investment.updatedAt || ''
+                }
+              : { total: 0, entries: [], updatedAt: '' },
+            updatedAt: cached.updatedAt || ''
+          };
+        }
+      } catch (_) {}
+      return { orderCosts: {}, investment: { total: 0, entries: [], updatedAt: '' }, updatedAt: '' };
+    })();
+
+    const paymentCostSaveTimers = {};
+
+    function setPaymentLedgerStatus(text, tone) {
+      const el = document.getElementById('paymentLedgerSaveStatus');
+      if (!el) return;
+      el.textContent = text;
+      if (tone === 'saving') {
+        el.className = 'text-[10px] bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-0.5 rounded-full font-bold';
+      } else if (tone === 'error') {
+        el.className = 'text-[10px] bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-0.5 rounded-full font-bold';
+      } else {
+        el.className = 'text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full font-bold';
+      }
+    }
+
+    function persistPaymentLedgerLocally() {
+      try {
+        localStorage.setItem('nutrolix_admin_payment_ledger', JSON.stringify(window.adminPaymentLedger));
+      } catch (_) {}
+    }
+
+    async function buildPaymentLedgerAuthHeaders(forceRefresh) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (forceRefresh) {
+        try { sessionStorage.removeItem('nutrolix_admin_session_token'); } catch (_) {}
+      }
+      if (typeof window.ensureAdminSessionToken === 'function') {
+        const adminToken = await window.ensureAdminSessionToken();
+        if (adminToken) headers['X-Nutrolix-Admin-Token'] = adminToken;
+      }
+      try {
+        if (window.firebase && window.firebase.auth && window.firebase.auth().currentUser) {
+          const idToken = await window.firebase.auth().currentUser.getIdToken();
+          if (idToken) headers['Authorization'] = 'Bearer ' + idToken;
+        }
+      } catch (_) {}
+      return headers;
+    }
+
+    async function fetchPaymentLedgerWithAuth(method, bodyObj) {
+      const host = window.NUTROLIX_API_HOST || '';
+      const url = host + '/api/admin/payment-ledger' + (method === 'GET' ? '?fresh=1&t=' + Date.now() : '');
+      const exec = async (forceRefresh) => {
+        const headers = await buildPaymentLedgerAuthHeaders(forceRefresh);
+        const opts = { method, headers, cache: 'no-store' };
+        if (method === 'POST') opts.body = JSON.stringify(bodyObj || {});
+        return fetch(url, opts);
+      };
+      let res = await exec(false);
+      if (res.status === 401) {
+        res = await exec(true);
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data || data.success === false) {
+        throw new Error((data && data.error) || `Server error (${res.status})`);
+      }
+      return data;
+    }
+
+    function formatRupeeVal(num) {
+      const n = Number(num) || 0;
+      const absStr = Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+      return (n < 0 ? '-₹' : '₹') + absStr;
+    }
+
+    function getReceivedPaymentOrders() {
+      const orders = Array.isArray(window.packagedOrders) ? window.packagedOrders : [];
+      return orders.filter((o) => {
+        const stNorm = typeof window.normalizeOrderStatus === 'function'
+          ? window.normalizeOrderStatus(o.status)
+          : String(o.status || '');
+        if (stNorm === 'Cancelled') return false;
+        const paySt = String(o.paymentStatus || '').toUpperCase();
+        if (paySt.includes('FAILED') || paySt === 'PAYMENT_PENDING') return false;
+        return true;
+      });
+    }
+
+    window.loadPaymentLedger = async function() {
+      try {
+        const data = await fetchPaymentLedgerWithAuth('GET');
+        if (data && data.ledger) {
+          window.adminPaymentLedger = {
+            orderCosts: (data.ledger.orderCosts && typeof data.ledger.orderCosts === 'object') ? data.ledger.orderCosts : {},
+            investment: (data.ledger.investment && typeof data.ledger.investment === 'object')
+              ? {
+                  total: Number(data.ledger.investment.total) || 0,
+                  entries: Array.isArray(data.ledger.investment.entries) ? data.ledger.investment.entries : [],
+                  updatedAt: data.ledger.investment.updatedAt || ''
+                }
+              : { total: 0, entries: [], updatedAt: '' },
+            updatedAt: data.ledger.updatedAt || ''
+          };
+          persistPaymentLedgerLocally();
+          setPaymentLedgerStatus('Live Synced ✓', 'ok');
+          window.renderPaymentsTab();
+        }
+      } catch (err) {
+        console.warn('[Payments] Ledger sync notice:', err && err.message);
+        window.renderPaymentsTab();
+      }
+    };
+
+    function updatePaymentSummaryTotalsFromState(filteredOrders) {
+      const allReceived = getReceivedPaymentOrders();
+      const costsMap = (window.adminPaymentLedger && window.adminPaymentLedger.orderCosts) || {};
+      let totalSell = 0;
+      let onlineSell = 0;
+      let codSell = 0;
+      let totalFood = 0;
+      let totalDelivery = 0;
+      let totalProfit = 0;
+
+      allReceived.forEach((o) => {
+        const oid = String(o.orderId || o.id || '').trim();
+        const amt = Number(o.grandTotal || o.total || 0);
+        const row = costsMap[oid] || {};
+        const fc = Math.max(0, Number(row.foodCost) || 0);
+        const dc = Math.max(0, Number(row.deliveryCharge) || 0);
+        const net = amt - fc - dc;
+        totalSell += amt;
+        totalFood += fc;
+        totalDelivery += dc;
+        totalProfit += net;
+        const pm = String(o.paymentMethod || '').toLowerCase();
+        if (pm.includes('cod') || pm.includes('cash')) codSell += amt;
+        else onlineSell += amt;
+      });
+
+      const invObj = (window.adminPaymentLedger && window.adminPaymentLedger.investment) || { total: 0, entries: [] };
+      const totalInv = Math.max(0, Number(invObj.total) || 0);
+      const afterInv = totalProfit - totalInv;
+
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      setTxt('paymentsCountBadge', String(allReceived.length));
+      setTxt('payTotalSell', formatRupeeVal(totalSell));
+      setTxt('payOrderCount', `${allReceived.length} Order${allReceived.length === 1 ? '' : 's'}`);
+      setTxt('payOnlineSplit', `Online: ${formatRupeeVal(onlineSell)}`);
+      setTxt('payCodSplit', `COD: ${formatRupeeVal(codSell)}`);
+      setTxt('payTotalProfit', formatRupeeVal(totalProfit));
+      setTxt('payTotalFoodCost', `Food: ${formatRupeeVal(totalFood)}`);
+      setTxt('payTotalDeliveryCost', `Delivery: ${formatRupeeVal(totalDelivery)}`);
+      setTxt('payProfitAfterInv', `After Inv: ${formatRupeeVal(afterInv)}`);
+      setTxt('payTotalInvestment', formatRupeeVal(totalInv));
+      const invEntries = Array.isArray(invObj.entries) ? invObj.entries : [];
+      setTxt('payInvestmentCount', `${invEntries.length} entr${invEntries.length === 1 ? 'y' : 'ies'} added`);
+
+      // Footer totals match currently displayed (filtered) rows
+      const listForFoot = Array.isArray(filteredOrders) ? filteredOrders : allReceived;
+      let fSell = 0, fFood = 0, fDel = 0, fProf = 0;
+      listForFoot.forEach((o) => {
+        const oid = String(o.orderId || o.id || '').trim();
+        const amt = Number(o.grandTotal || o.total || 0);
+        const row = costsMap[oid] || {};
+        const fc = Math.max(0, Number(row.foodCost) || 0);
+        const dc = Math.max(0, Number(row.deliveryCharge) || 0);
+        fSell += amt;
+        fFood += fc;
+        fDel += dc;
+        fProf += (amt - fc - dc);
+      });
+      setTxt('payFootSell', formatRupeeVal(fSell));
+      setTxt('payFootFood', formatRupeeVal(fFood));
+      setTxt('payFootDelivery', formatRupeeVal(fDel));
+      const fpEl = document.getElementById('payFootProfit');
+      if (fpEl) {
+        fpEl.textContent = formatRupeeVal(fProf);
+        fpEl.className = 'p-3.5 text-right font-black ' + (fProf < 0 ? 'text-rose-600' : 'text-emerald-700');
+      }
+    }
+
+    function renderInvestmentHistoryList() {
+      const listEl = document.getElementById('investmentHistoryList');
+      if (!listEl) return;
+      const invObj = (window.adminPaymentLedger && window.adminPaymentLedger.investment) || { entries: [] };
+      const entries = Array.isArray(invObj.entries) ? invObj.entries : [];
+      if (entries.length === 0) {
+        listEl.innerHTML = '<div class="text-[11px] text-white/85 bg-white/10 rounded-xl px-2.5 py-2 text-center">No investment entries added yet. Tap + Add above.</div>';
+        return;
+      }
+      listEl.innerHTML = entries.map((e) => {
+        const safeLabel = window.escapeAdminHtml(e.label || 'Marketing & Others');
+        const safeId = window.escapeAdminHtml(e.id || '');
+        const dtStr = e.createdAt ? new Date(e.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : '';
+        return `
+          <div class="flex items-center justify-between gap-2 bg-white/15 rounded-xl px-2.5 py-1.5 text-[11px]">
+            <div class="min-w-0">
+              <p class="font-bold text-white truncate">${safeLabel}</p>
+              ${dtStr ? `<p class="text-[9px] text-white/75">${window.escapeAdminHtml(dtStr)}</p>` : ''}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-black text-white">${formatRupeeVal(e.amount)}</span>
+              <button type="button" data-entry-id="${safeId}" onclick="window.deleteInvestmentEntry(this.getAttribute('data-entry-id'))" title="Remove entry" class="w-5 h-5 rounded-full bg-white/20 hover:bg-rose-600 text-white flex items-center justify-center text-[10px] cursor-pointer">
+                <i class="fa-solid fa-xmark"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.renderPaymentsTab = function() {
+      const tbody = document.getElementById('paymentsTableBody');
+      if (!tbody) return;
+      const receivedOrders = getReceivedPaymentOrders();
+      const query = String(document.getElementById('paymentLedgerSearch')?.value || '').trim().toLowerCase();
+      const filtered = query
+        ? receivedOrders.filter((o) => {
+            const oid = String(o.orderId || o.id || '').toLowerCase();
+            const cname = String(o.customerName || (o.customer && o.customer.name) || '').toLowerCase();
+            const itemsTxt = Array.isArray(o.items) ? o.items.map(it => `${it.name || it.title || ''} ${it.variant || ''}`).join(' ').toLowerCase() : '';
+            return oid.includes(query) || cname.includes(query) || itemsTxt.includes(query);
+          })
+        : receivedOrders;
+
+      updatePaymentSummaryTotalsFromState(filtered);
+      renderInvestmentHistoryList();
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-slate-400 font-semibold">${query ? 'No matching payment records found.' : 'No received payments yet.'}</td></tr>`;
+        return;
+      }
+
+      const costsMap = (window.adminPaymentLedger && window.adminPaymentLedger.orderCosts) || {};
+      tbody.innerHTML = filtered.map((o) => {
+        const oid = String(o.orderId || o.id || '').trim();
+        const safeOid = window.escapeAdminHtml(oid);
+        const amt = Number(o.grandTotal || o.total || 0);
+        const costRow = costsMap[oid] || {};
+        const fcVal = (costRow.foodCost !== undefined && costRow.foodCost !== null && costRow.foodCost !== '') ? Number(costRow.foodCost) : '';
+        const dcVal = (costRow.deliveryCharge !== undefined && costRow.deliveryCharge !== null && costRow.deliveryCharge !== '') ? Number(costRow.deliveryCharge) : '';
+        const net = amt - (Number(fcVal) || 0) - (Number(dcVal) || 0);
+        const itemsArr = Array.isArray(o.items) ? o.items : [];
+        const itemsSummary = itemsArr.length > 0
+          ? itemsArr.map((it) => {
+              const title = window.escapeAdminHtml(it.name || it.title || 'Nutrolix Item');
+              const qty = Number(it.quantity || it.qty || 1);
+              return `<span class="font-bold text-slate-900">${title}</span>${qty > 1 ? ` <span class="text-[10px] font-black text-emerald-700">×${qty}</span>` : ''}`;
+            }).join(', ')
+          : '<span class="font-bold text-slate-800">Nutrolix Order</span>';
+        const pmRaw = String(o.paymentMethod || 'Online');
+        const isCod = pmRaw.toLowerCase().includes('cod') || pmRaw.toLowerCase().includes('cash');
+        const pmBadge = isCod
+          ? '<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 text-[9px] font-black">COD</span>'
+          : '<span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">ONLINE</span>';
+        const customerName = window.escapeAdminHtml(o.customerName || (o.customer && o.customer.name) || 'Customer');
+        const dateStr = (o.createdAt || o.orderTime)
+          ? new Date(o.createdAt || o.orderTime).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' })
+          : '';
+        const profitClass = net < 0
+          ? 'inline-flex items-center px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-black'
+          : 'inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-black';
+
+        return `
+          <tr class="hover:bg-slate-50/70 transition" data-pay-row="${safeOid}">
+            <td class="p-3.5 align-middle">
+              <div class="text-xs leading-snug">${itemsSummary}</div>
+              <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-slate-500 font-semibold">
+                <span class="font-mono font-bold text-slate-600">#${safeOid}</span>
+                ${pmBadge}
+                <span>${customerName}</span>
+                ${dateStr ? `<span>• ${window.escapeAdminHtml(dateStr)}</span>` : ''}
+              </div>
+            </td>
+            <td class="p-3.5 text-right align-middle font-black text-slate-900 whitespace-nowrap">${formatRupeeVal(amt)}</td>
+            <td class="p-3.5 text-right align-middle">
+              <div class="inline-flex items-center bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white rounded-xl px-2 py-1 w-28">
+                <span class="text-[11px] font-bold text-slate-400 mr-1">₹</span>
+                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${fcVal === '' ? '' : fcVal}" data-cost-field="foodCost" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
+              </div>
+            </td>
+            <td class="p-3.5 text-right align-middle">
+              <div class="inline-flex items-center bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white rounded-xl px-2 py-1 w-28">
+                <span class="text-[11px] font-bold text-slate-400 mr-1">₹</span>
+                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${dcVal === '' ? '' : dcVal}" data-cost-field="deliveryCharge" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
+              </div>
+            </td>
+            <td class="p-3.5 text-right align-middle whitespace-nowrap">
+              <span data-net-profit-cell="${safeOid}" class="${profitClass}">${formatRupeeVal(net)}</span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    };
+
+    window.handlePaymentCostInput = function(inputEl, orderAmount) {
+      if (!inputEl) return;
+      const oid = String(inputEl.getAttribute('data-order-id') || '').trim();
+      const field = String(inputEl.getAttribute('data-cost-field') || '');
+      if (!oid || (field !== 'foodCost' && field !== 'deliveryCharge')) return;
+      const raw = Number(inputEl.value);
+      const val = (Number.isFinite(raw) && raw >= 0) ? Math.round(raw * 100) / 100 : 0;
+
+      if (!window.adminPaymentLedger.orderCosts) window.adminPaymentLedger.orderCosts = {};
+      const prev = window.adminPaymentLedger.orderCosts[oid] || { foodCost: 0, deliveryCharge: 0 };
+      window.adminPaymentLedger.orderCosts[oid] = {
+        ...prev,
+        [field]: val,
+        updatedAt: new Date().toISOString()
+      };
+      persistPaymentLedgerLocally();
+
+      // Instant live Net Profit cell update
+      const row = window.adminPaymentLedger.orderCosts[oid];
+      const net = (Number(orderAmount) || 0) - (Number(row.foodCost) || 0) - (Number(row.deliveryCharge) || 0);
+      const rowEl = inputEl.closest('tr');
+      const netCell = rowEl ? rowEl.querySelector('[data-net-profit-cell]') : null;
+      if (netCell) {
+        netCell.textContent = formatRupeeVal(net);
+        netCell.className = net < 0
+          ? 'inline-flex items-center px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-black'
+          : 'inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-black';
+      }
+
+      // Instant top summary cards + footer recalculation
+      const query = String(document.getElementById('paymentLedgerSearch')?.value || '').trim().toLowerCase();
+      const receivedOrders = getReceivedPaymentOrders();
+      const filtered = query
+        ? receivedOrders.filter((o) => {
+            const id = String(o.orderId || o.id || '').toLowerCase();
+            const cn = String(o.customerName || (o.customer && o.customer.name) || '').toLowerCase();
+            const it = Array.isArray(o.items) ? o.items.map(x => `${x.name || x.title || ''} ${x.variant || ''}`).join(' ').toLowerCase() : '';
+            return id.includes(query) || cn.includes(query) || it.includes(query);
+          })
+        : receivedOrders;
+      updatePaymentSummaryTotalsFromState(filtered);
+
+      // Debounced durable cloud save
+      setPaymentLedgerStatus('Saving...', 'saving');
+      if (paymentCostSaveTimers[oid]) clearTimeout(paymentCostSaveTimers[oid]);
+      paymentCostSaveTimers[oid] = setTimeout(() => {
+        window.flushPaymentCostSave(oid);
+      }, 650);
+    };
+
+    window.flushPaymentCostSave = async function(orderId) {
+      const oid = String(orderId || '').trim();
+      if (!oid) return;
+      if (paymentCostSaveTimers[oid]) {
+        clearTimeout(paymentCostSaveTimers[oid]);
+        delete paymentCostSaveTimers[oid];
+      }
+      const row = (window.adminPaymentLedger && window.adminPaymentLedger.orderCosts && window.adminPaymentLedger.orderCosts[oid]) || null;
+      if (!row) return;
+      try {
+        setPaymentLedgerStatus('Saving...', 'saving');
+        const data = await fetchPaymentLedgerWithAuth('POST', {
+          action: 'upsertOrderCost',
+          orderId: oid,
+          foodCost: Number(row.foodCost) || 0,
+          deliveryCharge: Number(row.deliveryCharge) || 0
+        });
+        if (data && data.ledger) {
+          window.adminPaymentLedger = data.ledger;
+          persistPaymentLedgerLocally();
+        }
+        setPaymentLedgerStatus('Saved ✓', 'ok');
+      } catch (err) {
+        console.warn('[Payments] Cost save error:', err && err.message);
+        setPaymentLedgerStatus('Saved locally (retrying sync)', 'error');
+      }
+    };
+
+    window.toggleInvestmentEditor = function(mode) {
+      const addBox = document.getElementById('investmentAddBox');
+      const editBox = document.getElementById('investmentEditBox');
+      if (!addBox || !editBox) return;
+      if (mode === 'add') {
+        editBox.classList.add('hidden');
+        addBox.classList.toggle('hidden');
+        if (!addBox.classList.contains('hidden')) {
+          const amtEl = document.getElementById('invAddAmountInput');
+          if (amtEl) { amtEl.value = ''; amtEl.focus(); }
+        }
+      } else if (mode === 'edit') {
+        addBox.classList.add('hidden');
+        editBox.classList.toggle('hidden');
+        if (!editBox.classList.contains('hidden')) {
+          const inp = document.getElementById('invEditTotalInput');
+          if (inp) {
+            inp.value = String((window.adminPaymentLedger && window.adminPaymentLedger.investment && window.adminPaymentLedger.investment.total) || 0);
+            inp.focus();
+          }
+        }
+      } else {
+        addBox.classList.add('hidden');
+        editBox.classList.add('hidden');
+      }
+    };
+
+    window.toggleInvestmentHistoryList = function() {
+      const listEl = document.getElementById('investmentHistoryList');
+      if (!listEl) return;
+      listEl.classList.toggle('hidden');
+      if (!listEl.classList.contains('hidden')) {
+        renderInvestmentHistoryList();
+      }
+    };
+
+    window.submitAddInvestment = async function() {
+      const labelEl = document.getElementById('invAddLabelInput');
+      const amtEl = document.getElementById('invAddAmountInput');
+      const amount = Number(amtEl && amtEl.value);
+      const label = String((labelEl && labelEl.value) || 'Marketing & Others').trim() || 'Marketing & Others';
+      if (!Number.isFinite(amount) || amount <= 0) {
+        alert('Please enter a valid investment amount greater than 0.');
+        if (amtEl) amtEl.focus();
+        return;
+      }
+      // Optimistic local update
+      const nowIso = new Date().toISOString();
+      if (!window.adminPaymentLedger.investment) window.adminPaymentLedger.investment = { total: 0, entries: [], updatedAt: nowIso };
+      window.adminPaymentLedger.investment.total = Math.round(((Number(window.adminPaymentLedger.investment.total) || 0) + amount) * 100) / 100;
+      window.adminPaymentLedger.investment.entries.unshift({
+        id: 'inv_local_' + Date.now().toString(36),
+        label,
+        amount,
+        createdAt: nowIso
+      });
+      persistPaymentLedgerLocally();
+      window.toggleInvestmentEditor('close');
+      window.renderPaymentsTab();
+      try {
+        setPaymentLedgerStatus('Saving...', 'saving');
+        const data = await fetchPaymentLedgerWithAuth('POST', { action: 'addInvestment', label, amount });
+        if (data && data.ledger) {
+          window.adminPaymentLedger = data.ledger;
+          persistPaymentLedgerLocally();
+          window.renderPaymentsTab();
+        }
+        setPaymentLedgerStatus('Saved ✓', 'ok');
+      } catch (err) {
+        setPaymentLedgerStatus('Saved locally', 'error');
+        console.warn('[Payments] Add investment sync error:', err && err.message);
+      }
+    };
+
+    window.submitEditInvestmentTotal = async function() {
+      const inp = document.getElementById('invEditTotalInput');
+      const total = Number(inp && inp.value);
+      if (!Number.isFinite(total) || total < 0) {
+        alert('Please enter a valid non-negative amount.');
+        if (inp) inp.focus();
+        return;
+      }
+      if (!window.adminPaymentLedger.investment) window.adminPaymentLedger.investment = { total: 0, entries: [], updatedAt: '' };
+      window.adminPaymentLedger.investment.total = Math.round(total * 100) / 100;
+      window.adminPaymentLedger.investment.updatedAt = new Date().toISOString();
+      persistPaymentLedgerLocally();
+      window.toggleInvestmentEditor('close');
+      window.renderPaymentsTab();
+      try {
+        setPaymentLedgerStatus('Saving...', 'saving');
+        const data = await fetchPaymentLedgerWithAuth('POST', { action: 'setInvestmentTotal', total: window.adminPaymentLedger.investment.total });
+        if (data && data.ledger) {
+          window.adminPaymentLedger = data.ledger;
+          persistPaymentLedgerLocally();
+          window.renderPaymentsTab();
+        }
+        setPaymentLedgerStatus('Saved ✓', 'ok');
+      } catch (err) {
+        setPaymentLedgerStatus('Saved locally', 'error');
+        console.warn('[Payments] Edit investment sync error:', err && err.message);
+      }
+    };
+
+    window.deleteInvestmentEntry = async function(entryId) {
+      if (!entryId) return;
+      const entries = (window.adminPaymentLedger && window.adminPaymentLedger.investment && window.adminPaymentLedger.investment.entries) || [];
+      const idx = entries.findIndex(e => e.id === entryId);
+      if (idx >= 0) {
+        const removed = entries[idx];
+        entries.splice(idx, 1);
+        window.adminPaymentLedger.investment.total = Math.max(0, Math.round(((Number(window.adminPaymentLedger.investment.total) || 0) - (Number(removed.amount) || 0)) * 100) / 100);
+        persistPaymentLedgerLocally();
+        window.renderPaymentsTab();
+      }
+      try {
+        setPaymentLedgerStatus('Saving...', 'saving');
+        const data = await fetchPaymentLedgerWithAuth('POST', { action: 'deleteInvestmentEntry', entryId });
+        if (data && data.ledger) {
+          window.adminPaymentLedger = data.ledger;
+          persistPaymentLedgerLocally();
+          window.renderPaymentsTab();
+        }
+        setPaymentLedgerStatus('Saved ✓', 'ok');
+      } catch (err) {
+        setPaymentLedgerStatus('Saved locally', 'error');
+      }
+    };
   </script>
   <!-- Zomato-Style Fixed Bottom Navigation Bar (Mobile & Android Admin App Only — Hidden on Desktop) -->
   <nav id="adminBottomNav" aria-label="Admin Bottom Navigation" class="admin-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]">
@@ -8730,18 +9405,18 @@
         <span class="text-[10px] font-bold mt-0.5">Store</span>
       </button>
 
+      <button onclick="window.switchTab('payments')" data-bottom-tab="payments" class="flex flex-col items-center justify-center py-1 text-slate-500 transition active:scale-95">
+        <span data-bottom-pill class="w-12 h-7 rounded-full bg-transparent flex items-center justify-center transition">
+          <i class="fa-solid fa-indian-rupee-sign text-sm"></i>
+        </span>
+        <span class="text-[10px] font-bold mt-0.5">Payments</span>
+      </button>
+
       <button onclick="window.switchTab('settings')" data-bottom-tab="settings" class="flex flex-col items-center justify-center py-1 text-slate-500 transition active:scale-95">
         <span data-bottom-pill class="w-12 h-7 rounded-full bg-transparent flex items-center justify-center transition">
           <i class="fa-solid fa-sliders text-sm"></i>
         </span>
         <span class="text-[10px] font-bold mt-0.5">Settings</span>
-      </button>
-
-      <button onclick="window.toggleAdminSidebar()" data-bottom-tab="more" class="flex flex-col items-center justify-center py-1 text-slate-500 transition active:scale-95">
-        <span data-bottom-pill class="w-12 h-7 rounded-full bg-transparent flex items-center justify-center transition">
-          <i class="fa-solid fa-bars text-sm"></i>
-        </span>
-        <span class="text-[10px] font-bold mt-0.5">More</span>
       </button>
     </div>
   </nav>

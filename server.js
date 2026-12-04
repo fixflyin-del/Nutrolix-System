@@ -6926,6 +6926,195 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Admin Payment & Profit Ledger (Food Cost, Delivery Charge per Order & Editable Total Investment)
+  if (reqPath === '/api/admin/payment-ledger') {
+    const ledgerFile = path.join(PUBLIC_DIR, 'data', 'payment_ledger.json');
+    const reqOrigin = String(req.headers.origin || '').trim();
+    const allowedOrigin = (
+      reqOrigin === 'https://nutrolix.in' ||
+      reqOrigin === 'https://www.nutrolix.in' ||
+      reqOrigin === 'https://nutrolixweb.vercel.app' ||
+      reqOrigin === 'null' ||
+      /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(reqOrigin) ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)
+    ) ? reqOrigin : 'https://nutrolix.in';
+    try { res.removeHeader('Access-Control-Allow-Origin'); } catch (_) {}
+    const ledgerHeaders = {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': allowedOrigin,
+      'Vary': 'Origin',
+      'Cache-Control': 'no-store'
+    };
+
+    const verifyLedgerAdmin = async () => {
+      const headerAdminToken = req.headers['x-nutrolix-admin-token'] || '';
+      const authHeader = req.headers['authorization'] || '';
+      let authorizedAdmin = nutrolixCore.verifyAdminSessionToken(headerAdminToken || authHeader);
+      if (!authorizedAdmin && authHeader) {
+        const decodedUser = await nutrolixCore.verifyFirebaseIdToken(authHeader, __dirname);
+        if (decodedUser && decodedUser.uid) {
+          if (decodedUser.email === 'nutrolix.in@gmail.com') {
+            authorizedAdmin = { email: decodedUser.email, role: 'ADMIN' };
+          } else {
+            const adminDoc = await nutrolixCore.firestoreGetFirstAvailable(`admins/${decodedUser.uid}`);
+            if (adminDoc && (adminDoc.role === 'admin' || adminDoc.isAdmin === true)) {
+              authorizedAdmin = { email: decodedUser.email || decodedUser.uid, role: 'ADMIN' };
+            }
+          }
+        }
+      }
+      return authorizedAdmin;
+    };
+
+    const clampMoney = (val) => {
+      const n = Number(val);
+      if (!Number.isFinite(n) || n < 0) return 0;
+      return Math.round(Math.min(n, 100000000) * 100) / 100;
+    };
+
+    const normalizeLedger = (raw) => {
+      const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+      const outCosts = {};
+      if (src.orderCosts && typeof src.orderCosts === 'object' && !Array.isArray(src.orderCosts)) {
+        const keys = Object.keys(src.orderCosts).slice(0, 2000);
+        for (const k of keys) {
+          const cleanId = String(k || '').trim();
+          if (!/^[A-Za-z0-9_-]{1,64}$/.test(cleanId)) continue;
+          const row = src.orderCosts[k];
+          if (!row || typeof row !== 'object') continue;
+          outCosts[cleanId] = {
+            foodCost: clampMoney(row.foodCost),
+            deliveryCharge: clampMoney(row.deliveryCharge),
+            updatedAt: String(row.updatedAt || src.updatedAt || new Date().toISOString()).slice(0, 40)
+          };
+        }
+      }
+      const rawInv = (src.investment && typeof src.investment === 'object') ? src.investment : {};
+      const entries = Array.isArray(rawInv.entries)
+        ? rawInv.entries.slice(0, 500).map((e, idx) => {
+            if (!e || typeof e !== 'object') return null;
+            const id = String(e.id || ('inv_' + idx)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48) || ('inv_' + idx);
+            const label = String(e.label || 'Marketing & Others').trim().slice(0, 80) || 'Marketing & Others';
+            const amount = clampMoney(e.amount);
+            const createdAt = String(e.createdAt || new Date().toISOString()).slice(0, 40);
+            return { id, label, amount, createdAt };
+          }).filter(Boolean)
+        : [];
+      return {
+        orderCosts: outCosts,
+        investment: {
+          total: clampMoney(rawInv.total),
+          entries,
+          updatedAt: String(rawInv.updatedAt || src.updatedAt || '').slice(0, 40)
+        },
+        updatedAt: String(src.updatedAt || new Date().toISOString()).slice(0, 40)
+      };
+    };
+
+    const defaultLedger = { orderCosts: {}, investment: { total: 0, entries: [], updatedAt: '' }, updatedAt: '' };
+
+    if (req.method === 'GET') {
+      try {
+        const authorizedAdmin = await verifyLedgerAdmin();
+        if (!authorizedAdmin) {
+          res.writeHead(401, ledgerHeaders);
+          res.end(JSON.stringify({ success: false, error: 'Admin authorization required to view payment ledger.' }));
+          return;
+        }
+        const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
+        const stored = await readCatalogDocOrFallback('payment_ledger', ledgerFile, defaultLedger, { forceFresh });
+        const ledger = normalizeLedger(stored);
+        res.writeHead(200, ledgerHeaders);
+        res.end(JSON.stringify({ success: true, ledger }));
+      } catch (err) {
+        res.writeHead(err.statusCode || 500, ledgerHeaders);
+        res.end(JSON.stringify({ success: false, error: err.message || 'Unable to load payment ledger.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => {
+        if (body.length < 512000) body += chunk;
+      });
+      req.on('end', async () => {
+        try {
+          const authorizedAdmin = await verifyLedgerAdmin();
+          if (!authorizedAdmin) {
+            res.writeHead(401, ledgerHeaders);
+            res.end(JSON.stringify({ success: false, error: 'Admin authorization required to update payment ledger.' }));
+            return;
+          }
+          const payload = JSON.parse(body || '{}');
+          const prevRaw = await readCatalogDocStrictForWrite('payment_ledger', ledgerFile, defaultLedger);
+          const next = normalizeLedger(prevRaw);
+          const nowIso = new Date().toISOString();
+
+          if (payload && payload.action === 'upsertOrderCost') {
+            const cleanId = String(payload.orderId || '').trim();
+            if (!/^[A-Za-z0-9_-]{1,64}$/.test(cleanId)) {
+              res.writeHead(400, ledgerHeaders);
+              res.end(JSON.stringify({ success: false, error: 'Valid orderId is required.' }));
+              return;
+            }
+            const existingRow = next.orderCosts[cleanId] || { foodCost: 0, deliveryCharge: 0 };
+            next.orderCosts[cleanId] = {
+              foodCost: payload.foodCost !== undefined ? clampMoney(payload.foodCost) : existingRow.foodCost,
+              deliveryCharge: payload.deliveryCharge !== undefined ? clampMoney(payload.deliveryCharge) : existingRow.deliveryCharge,
+              updatedAt: nowIso
+            };
+          } else if (payload && payload.action === 'addInvestment') {
+            const addAmount = clampMoney(payload.amount);
+            if (addAmount <= 0) {
+              res.writeHead(400, ledgerHeaders);
+              res.end(JSON.stringify({ success: false, error: 'Please enter an investment amount greater than 0.' }));
+              return;
+            }
+            const label = String(payload.label || 'Marketing & Others').trim().slice(0, 80) || 'Marketing & Others';
+            const entry = {
+              id: 'inv_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+              label,
+              amount: addAmount,
+              createdAt: nowIso
+            };
+            next.investment.entries.unshift(entry);
+            next.investment.entries = next.investment.entries.slice(0, 500);
+            next.investment.total = clampMoney((Number(next.investment.total) || 0) + addAmount);
+            next.investment.updatedAt = nowIso;
+          } else if (payload && payload.action === 'setInvestmentTotal') {
+            const newTotal = clampMoney(payload.total);
+            next.investment.total = newTotal;
+            next.investment.updatedAt = nowIso;
+          } else if (payload && payload.action === 'deleteInvestmentEntry') {
+            const entryId = String(payload.entryId || '').replace(/[^A-Za-z0-9_-]/g, '');
+            const idx = next.investment.entries.findIndex(e => e.id === entryId);
+            if (idx >= 0) {
+              const removed = next.investment.entries[idx];
+              next.investment.entries.splice(idx, 1);
+              next.investment.total = clampMoney(Math.max(0, (Number(next.investment.total) || 0) - (Number(removed.amount) || 0)));
+              next.investment.updatedAt = nowIso;
+            }
+          } else {
+            const incoming = normalizeLedger(payload);
+            next.orderCosts = { ...next.orderCosts, ...incoming.orderCosts };
+            if (payload && payload.investment) {
+              next.investment = { ...incoming.investment, updatedAt: nowIso };
+            }
+          }
+          next.updatedAt = nowIso;
+          await writeCatalogDocAndLocal('payment_ledger', ledgerFile, next);
+          res.writeHead(200, ledgerHeaders);
+          res.end(JSON.stringify({ success: true, ledger: next }));
+        } catch (err) {
+          res.writeHead(err.statusCode || 400, ledgerHeaders);
+          res.end(JSON.stringify({ success: false, error: err.message || 'Unable to save payment ledger.' }));
+        }
+      });
+      return;
+    }
+  }
+
   // Registered Customers & Users (Firestore-backed + Non-clobbering merge)
   if (reqPath === '/api/users') {
     if (req.method === 'GET') {
