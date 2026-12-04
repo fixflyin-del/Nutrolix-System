@@ -1087,7 +1087,7 @@
               <span>Payments &amp; Net Profit</span>
               <span id="paymentLedgerSaveStatus" class="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full font-bold">Live Synced</span>
             </h2>
-            <p class="text-xs text-slate-500 mt-0.5">Enter Food Cost &amp; Delivery Charge per order to auto-calculate Net Profit and track Marketing &amp; Other investments.</p>
+            <p class="text-xs text-slate-500 mt-0.5">Only orders marked Delivered by Admin are included. Enter Food Cost &amp; Delivery Charge per order to auto-calculate Net Profit and track Marketing &amp; Other investments.</p>
           </div>
           <div class="flex items-center gap-2 w-full sm:w-auto">
             <input type="text" id="paymentLedgerSearch" oninput="window.renderPaymentsTab()" placeholder="Search item, order ID, customer..." class="w-full sm:w-64 px-3.5 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
@@ -4172,14 +4172,15 @@
       orders.forEach(o => {
         const stNorm = window.normalizeOrderStatus(o.status);
         const amount = Number(o.grandTotal || o.total || 0);
-        if (stNorm !== 'Cancelled') {
-          totalRevenue += amount;
-        }
+        const paySt = String(o.paymentStatus || '').toUpperCase();
         if (['New', 'Preparing', 'Ready', 'Out for Delivery'].includes(stNorm)) {
           liveOrders++;
         }
         if (stNorm === 'Delivered') {
           deliveredOrders++;
+          if (!paySt.includes('FAILED') && paySt !== 'PAYMENT_PENDING') {
+            totalRevenue += amount;
+          }
         }
       });
 
@@ -5071,6 +5072,7 @@
         window.updateKPIs();
         window.updateOrderFilterCounts();
         window.renderPackagedOrdersTable();
+        if (typeof window.renderPaymentsTab === 'function') window.renderPaymentsTab();
 
         const modal = document.getElementById('statusConfirmModal');
         if (modal) modal.classList.add('hidden');
@@ -8998,8 +9000,8 @@
       return orders.filter((o) => {
         const stNorm = typeof window.normalizeOrderStatus === 'function'
           ? window.normalizeOrderStatus(o.status)
-          : String(o.status || '');
-        if (stNorm === 'Cancelled') return false;
+          : String(o.status || '').trim();
+        if (stNorm !== 'Delivered') return false;
         const paySt = String(o.paymentStatus || '').toUpperCase();
         if (paySt.includes('FAILED') || paySt === 'PAYMENT_PENDING') return false;
         return true;
@@ -9126,7 +9128,7 @@
       const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
       setTxt('paymentsCountBadge', String(allReceived.length));
       setTxt('payTotalSell', formatRupeeVal(totalSell));
-      setTxt('payOrderCount', `${allReceived.length} Order${allReceived.length === 1 ? '' : 's'}`);
+      setTxt('payOrderCount', `${allReceived.length} Delivered`);
       setTxt('payOnlineSplit', `Online: ${formatRupeeVal(onlineSell)}`);
       setTxt('payCodSplit', `COD: ${formatRupeeVal(codSell)}`);
       setTxt('payTotalProfit', formatRupeeVal(totalProfit));
@@ -9210,7 +9212,7 @@
       if (isUserEditingPaymentInput()) return;
 
       if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-slate-400 font-semibold">${query ? 'No matching payment records found.' : 'No received payments yet.'}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-slate-400 font-semibold">${query ? 'No matching delivered payment records found.' : 'No delivered orders yet. Orders appear here once Admin marks them Delivered.'}</td></tr>`;
         return;
       }
 
