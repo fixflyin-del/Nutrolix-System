@@ -6934,7 +6934,11 @@ const server = http.createServer(async (req, res) => {
       reqOrigin === 'https://nutrolix.in' ||
       reqOrigin === 'https://www.nutrolix.in' ||
       reqOrigin === 'https://nutrolixweb.vercel.app' ||
+      reqOrigin === 'https://appassets.androidplatform.net' ||
+      reqOrigin === 'https://localhost' ||
+      reqOrigin === 'capacitor://localhost' ||
       reqOrigin === 'null' ||
+      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(reqOrigin) ||
       /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(reqOrigin) ||
       /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)
     ) ? reqOrigin : 'https://nutrolix.in';
@@ -6943,7 +6947,9 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'application/json',
       'Access-Control-Allow-Origin': allowedOrigin,
       'Vary': 'Origin',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+      'Pragma': 'no-cache',
+      'Expires': '0'
     };
 
     const verifyLedgerAdmin = async () => {
@@ -7021,8 +7027,8 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify({ success: false, error: 'Admin authorization required to view payment ledger.' }));
           return;
         }
-        const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
-        const stored = await readCatalogDocOrFallback('payment_ledger', ledgerFile, defaultLedger, { forceFresh });
+        // Always bypass in-memory TTL cache so Desktop & Android Admin App stay 100% live-synced
+        const stored = await readCatalogDocOrFallback('payment_ledger', ledgerFile, defaultLedger, { forceFresh: true });
         const ledger = normalizeLedger(stored);
         res.writeHead(200, ledgerHeaders);
         res.end(JSON.stringify({ success: true, ledger }));

@@ -1091,6 +1091,10 @@
           </div>
           <div class="flex items-center gap-2 w-full sm:w-auto">
             <input type="text" id="paymentLedgerSearch" oninput="window.renderPaymentsTab()" placeholder="Search item, order ID, customer..." class="w-full sm:w-64 px-3.5 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
+            <button type="button" onclick="window.loadPaymentLedger(true)" title="Sync live from server" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-extrabold shrink-0 flex items-center gap-1.5 transition active:scale-95 cursor-pointer">
+              <i class="fa-solid fa-rotate"></i>
+              <span class="hidden sm:inline">Sync</span>
+            </button>
           </div>
         </div>
 
@@ -2901,8 +2905,9 @@
 
       if (tabId === 'packaged-orders') window.loadPackagedOrders();
       if (tabId === 'payments') {
-        window.renderPaymentsTab();
-        window.loadPaymentLedger();
+        if (typeof window.renderPaymentsTab === 'function') window.renderPaymentsTab();
+        if (typeof window.loadPackagedOrders === 'function') window.loadPackagedOrders();
+        if (typeof window.loadPaymentLedger === 'function') window.loadPaymentLedger(true);
       }
       if (tabId === 'packaged-products') window.loadPackagedProducts();
       if (tabId === 'food-menu') {
@@ -8670,7 +8675,7 @@
 
       window.loadPackagedProducts();
       window.loadPackagedOrders();
-      window.loadPaymentLedger();
+      if (typeof window.loadPaymentLedger === 'function') window.loadPaymentLedger();
       window.loadFoodMenuAdmin();
       window.loadNotificationHistory();
       window.loadBlogsAdmin();
@@ -8681,14 +8686,31 @@
 
       const syncAllLiveAdminSections = () => {
         window.loadPackagedProducts();
+        window.loadPackagedOrders();
+        if (typeof window.loadPaymentLedger === 'function') window.loadPaymentLedger();
         window.loadFoodMenuAdmin();
         window.loadStoreSettings();
         window.loadHeroProductsAdmin();
         window.loadBannersAdmin();
       };
-      window.addEventListener('pageshow', (e) => { if (e.persisted) syncAllLiveAdminSections(); });
+      window.addEventListener('pageshow', () => { syncAllLiveAdminSections(); });
+      window.addEventListener('focus', () => {
+        if (typeof window.loadPaymentLedger === 'function') window.loadPaymentLedger();
+      });
+      window.addEventListener('online', () => {
+        if (typeof window.loadPaymentLedger === 'function') window.loadPaymentLedger(true);
+      });
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') syncAllLiveAdminSections();
+        if (document.visibilityState === 'visible') {
+          syncAllLiveAdminSections();
+        } else if (typeof window.flushAllPendingPaymentSaves === 'function') {
+          window.flushAllPendingPaymentSaves(true);
+        }
+      });
+      window.addEventListener('pagehide', () => {
+        if (typeof window.flushAllPendingPaymentSaves === 'function') {
+          window.flushAllPendingPaymentSaves(true);
+        }
       });
 
       // Live Firebase Firestore real-time subscription for Orders
@@ -8773,6 +8795,7 @@
       if (pinEl) pinEl.value = '';
       window.registerAdminBrowserPush().catch(() => {});
       await window.ensureAdminSessionToken();
+      if (typeof window.loadPaymentLedger === 'function') window.loadPaymentLedger(true);
       return true;
     };
 
@@ -8890,6 +8913,9 @@
     })();
 
     const paymentCostSaveTimers = {};
+    const paymentInFlightSaves = new Set();
+    let paymentLedgerFetchInFlight = false;
+    let lastPaymentLedgerSyncAt = 0;
 
     function setPaymentLedgerStatus(text, tone) {
       const el = document.getElementById('paymentLedgerSaveStatus');
@@ -8913,7 +8939,10 @@
     async function buildPaymentLedgerAuthHeaders(forceRefresh) {
       const headers = { 'Content-Type': 'application/json' };
       if (forceRefresh) {
-        try { sessionStorage.removeItem('nutrolix_admin_session_token'); } catch (_) {}
+        try {
+          sessionStorage.removeItem('nutrolix_admin_token');
+          sessionStorage.removeItem('nutrolix_admin_session_token');
+        } catch (_) {}
       }
       if (typeof window.ensureAdminSessionToken === 'function') {
         const adminToken = await window.ensureAdminSessionToken();
@@ -8928,12 +8957,13 @@
       return headers;
     }
 
-    async function fetchPaymentLedgerWithAuth(method, bodyObj) {
+    async function fetchPaymentLedgerWithAuth(method, bodyObj, extraOpts = {}) {
       const host = window.NUTROLIX_API_HOST || '';
       const url = host + '/api/admin/payment-ledger' + (method === 'GET' ? '?fresh=1&t=' + Date.now() : '');
       const exec = async (forceRefresh) => {
         const headers = await buildPaymentLedgerAuthHeaders(forceRefresh);
         const opts = { method, headers, cache: 'no-store' };
+        if (extraOpts.keepalive) opts.keepalive = true;
         if (method === 'POST') opts.body = JSON.stringify(bodyObj || {});
         return fetch(url, opts);
       };
@@ -8954,6 +8984,15 @@
       return (n < 0 ? '-₹' : '₹') + absStr;
     }
 
+    function getOrderCostRow(costsMap, order) {
+      if (!costsMap || !order) return {};
+      const keys = [order.orderId, order.id, order.orderNumber].map(v => String(v || '').trim()).filter(Boolean);
+      for (const k of keys) {
+        if (costsMap[k]) return costsMap[k];
+      }
+      return {};
+    }
+
     function getReceivedPaymentOrders() {
       const orders = Array.isArray(window.packagedOrders) ? window.packagedOrders : [];
       return orders.filter((o) => {
@@ -8967,12 +9006,36 @@
       });
     }
 
-    window.loadPaymentLedger = async function() {
+    function isUserEditingPaymentInput() {
+      const ae = document.activeElement;
+      if (!ae) return false;
+      return Boolean(
+        ae.hasAttribute('data-cost-field') ||
+        ae.id === 'invAddAmountInput' ||
+        ae.id === 'invAddLabelInput' ||
+        ae.id === 'invEditTotalInput'
+      );
+    }
+
+    window.loadPaymentLedger = async function(manualTrigger = false) {
+      if (paymentLedgerFetchInFlight && !manualTrigger) return;
+      paymentLedgerFetchInFlight = true;
+      if (manualTrigger) setPaymentLedgerStatus('Syncing...', 'saving');
       try {
         const data = await fetchPaymentLedgerWithAuth('GET');
         if (data && data.ledger) {
+          const remoteCosts = (data.ledger.orderCosts && typeof data.ledger.orderCosts === 'object') ? { ...data.ledger.orderCosts } : {};
+          const localCosts = (window.adminPaymentLedger && window.adminPaymentLedger.orderCosts) || {};
+          // Preserve only rows that currently have an unsaved local edit timer or active save in flight
+          const activeEl = document.activeElement;
+          const activeOid = (activeEl && activeEl.hasAttribute('data-cost-field')) ? String(activeEl.getAttribute('data-order-id') || '').trim() : '';
+          Object.keys(localCosts).forEach((oid) => {
+            if (paymentCostSaveTimers[oid] || paymentInFlightSaves.has(oid) || (activeOid && oid === activeOid)) {
+              remoteCosts[oid] = localCosts[oid];
+            }
+          });
           window.adminPaymentLedger = {
-            orderCosts: (data.ledger.orderCosts && typeof data.ledger.orderCosts === 'object') ? data.ledger.orderCosts : {},
+            orderCosts: remoteCosts,
             investment: (data.ledger.investment && typeof data.ledger.investment === 'object')
               ? {
                   total: Number(data.ledger.investment.total) || 0,
@@ -8982,15 +9045,54 @@
               : { total: 0, entries: [], updatedAt: '' },
             updatedAt: data.ledger.updatedAt || ''
           };
+          lastPaymentLedgerSyncAt = Date.now();
           persistPaymentLedgerLocally();
-          setPaymentLedgerStatus('Live Synced ✓', 'ok');
-          window.renderPaymentsTab();
+          const timeLabel = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+          setPaymentLedgerStatus(`Live Synced • ${timeLabel}`, 'ok');
+          if (isUserEditingPaymentInput()) {
+            // Update non-focused cells & summary cards without interrupting typing cursor
+            updatePaymentSummaryTotalsFromState();
+            renderInvestmentHistoryList();
+            document.querySelectorAll('input[data-cost-field]').forEach((inp) => {
+              if (inp === document.activeElement) return;
+              const oid = String(inp.getAttribute('data-order-id') || '').trim();
+              const fld = String(inp.getAttribute('data-cost-field') || '');
+              const row = remoteCosts[oid] || {};
+              const nextVal = (row[fld] !== undefined && row[fld] !== null && row[fld] !== '') ? String(Number(row[fld])) : '';
+              if (inp.value !== nextVal) inp.value = nextVal;
+            });
+          } else {
+            window.renderPaymentsTab();
+          }
         }
       } catch (err) {
         console.warn('[Payments] Ledger sync notice:', err && err.message);
-        window.renderPaymentsTab();
+        if (manualTrigger) setPaymentLedgerStatus('Sync retry needed', 'error');
+        if (!isUserEditingPaymentInput()) window.renderPaymentsTab();
+      } finally {
+        paymentLedgerFetchInFlight = false;
       }
     };
+
+    // Automatic real-time live sync between Desktop & Android Admin App
+    if (!window.__paymentLedgerLiveInterval) {
+      window.__paymentLedgerLiveInterval = setInterval(() => {
+        if (document.visibilityState !== 'visible') return;
+        const tabEl = document.getElementById('tabContent-payments');
+        const isPaymentsOpen = Boolean(tabEl && !tabEl.classList.contains('hidden'));
+        const elapsed = Date.now() - lastPaymentLedgerSyncAt;
+        if (isPaymentsOpen && elapsed >= 3800) {
+          window.loadPaymentLedger(false);
+        } else if (!isPaymentsOpen && elapsed >= 15000) {
+          window.loadPaymentLedger(false);
+        }
+      }, 4000);
+    }
+
+    // Also kick off an immediate initial live fetch once defined (fixes boot timing on fast WebViews)
+    setTimeout(() => {
+      if (typeof window.loadPaymentLedger === 'function') window.loadPaymentLedger(false);
+    }, 300);
 
     function updatePaymentSummaryTotalsFromState(filteredOrders) {
       const allReceived = getReceivedPaymentOrders();
@@ -9003,9 +9105,8 @@
       let totalProfit = 0;
 
       allReceived.forEach((o) => {
-        const oid = String(o.orderId || o.id || '').trim();
         const amt = Number(o.grandTotal || o.total || 0);
-        const row = costsMap[oid] || {};
+        const row = getOrderCostRow(costsMap, o);
         const fc = Math.max(0, Number(row.foodCost) || 0);
         const dc = Math.max(0, Number(row.deliveryCharge) || 0);
         const net = amt - fc - dc;
@@ -9040,9 +9141,8 @@
       const listForFoot = Array.isArray(filteredOrders) ? filteredOrders : allReceived;
       let fSell = 0, fFood = 0, fDel = 0, fProf = 0;
       listForFoot.forEach((o) => {
-        const oid = String(o.orderId || o.id || '').trim();
         const amt = Number(o.grandTotal || o.total || 0);
-        const row = costsMap[oid] || {};
+        const row = getOrderCostRow(costsMap, o);
         const fc = Math.max(0, Number(row.foodCost) || 0);
         const dc = Math.max(0, Number(row.deliveryCharge) || 0);
         fSell += amt;
@@ -9107,6 +9207,8 @@
       updatePaymentSummaryTotalsFromState(filtered);
       renderInvestmentHistoryList();
 
+      if (isUserEditingPaymentInput()) return;
+
       if (filtered.length === 0) {
         tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-slate-400 font-semibold">${query ? 'No matching payment records found.' : 'No received payments yet.'}</td></tr>`;
         return;
@@ -9117,7 +9219,7 @@
         const oid = String(o.orderId || o.id || '').trim();
         const safeOid = window.escapeAdminHtml(oid);
         const amt = Number(o.grandTotal || o.total || 0);
-        const costRow = costsMap[oid] || {};
+        const costRow = getOrderCostRow(costsMap, o);
         const fcVal = (costRow.foodCost !== undefined && costRow.foodCost !== null && costRow.foodCost !== '') ? Number(costRow.foodCost) : '';
         const dcVal = (costRow.deliveryCharge !== undefined && costRow.deliveryCharge !== null && costRow.deliveryCharge !== '') ? Number(costRow.deliveryCharge) : '';
         const net = amt - (Number(fcVal) || 0) - (Number(dcVal) || 0);
@@ -9157,13 +9259,13 @@
             <td class="p-3.5 text-right align-middle">
               <div class="inline-flex items-center bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white rounded-xl px-2 py-1 w-28">
                 <span class="text-[11px] font-bold text-slate-400 mr-1">₹</span>
-                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${fcVal === '' ? '' : fcVal}" data-cost-field="foodCost" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
+                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${fcVal === '' ? '' : fcVal}" data-cost-field="foodCost" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onchange="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
               </div>
             </td>
             <td class="p-3.5 text-right align-middle">
               <div class="inline-flex items-center bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white rounded-xl px-2 py-1 w-28">
                 <span class="text-[11px] font-bold text-slate-400 mr-1">₹</span>
-                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${dcVal === '' ? '' : dcVal}" data-cost-field="deliveryCharge" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
+                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${dcVal === '' ? '' : dcVal}" data-cost-field="deliveryCharge" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onchange="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
               </div>
             </td>
             <td class="p-3.5 text-right align-middle whitespace-nowrap">
@@ -9220,11 +9322,11 @@
       setPaymentLedgerStatus('Saving...', 'saving');
       if (paymentCostSaveTimers[oid]) clearTimeout(paymentCostSaveTimers[oid]);
       paymentCostSaveTimers[oid] = setTimeout(() => {
-        window.flushPaymentCostSave(oid);
-      }, 650);
+        window.flushPaymentCostSave(oid, false);
+      }, 450);
     };
 
-    window.flushPaymentCostSave = async function(orderId) {
+    window.flushPaymentCostSave = async function(orderId, useKeepalive = false) {
       const oid = String(orderId || '').trim();
       if (!oid) return;
       if (paymentCostSaveTimers[oid]) {
@@ -9233,6 +9335,7 @@
       }
       const row = (window.adminPaymentLedger && window.adminPaymentLedger.orderCosts && window.adminPaymentLedger.orderCosts[oid]) || null;
       if (!row) return;
+      paymentInFlightSaves.add(oid);
       try {
         setPaymentLedgerStatus('Saving...', 'saving');
         const data = await fetchPaymentLedgerWithAuth('POST', {
@@ -9240,16 +9343,26 @@
           orderId: oid,
           foodCost: Number(row.foodCost) || 0,
           deliveryCharge: Number(row.deliveryCharge) || 0
-        });
+        }, { keepalive: Boolean(useKeepalive) });
         if (data && data.ledger) {
           window.adminPaymentLedger = data.ledger;
+          lastPaymentLedgerSyncAt = Date.now();
           persistPaymentLedgerLocally();
         }
-        setPaymentLedgerStatus('Saved ✓', 'ok');
+        const timeLabel = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+        setPaymentLedgerStatus(`Saved & Live • ${timeLabel}`, 'ok');
       } catch (err) {
         console.warn('[Payments] Cost save error:', err && err.message);
-        setPaymentLedgerStatus('Saved locally (retrying sync)', 'error');
+        setPaymentLedgerStatus('Sync retry needed', 'error');
+      } finally {
+        paymentInFlightSaves.delete(oid);
       }
+    };
+
+    window.flushAllPendingPaymentSaves = function(useKeepalive = false) {
+      Object.keys(paymentCostSaveTimers).forEach((oid) => {
+        window.flushPaymentCostSave(oid, useKeepalive);
+      });
     };
 
     window.toggleInvestmentEditor = function(mode) {
