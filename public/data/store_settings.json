@@ -11,6 +11,7 @@
   "taxPercent": 5,
   "payuEnabled": true,
   "payuIsLive": true,
+  "codEnabled": true,
   "cloudinaryCloudName": "muy6zdcd",
   "cloudinaryPreset": "ml_default",
   "cloudinaryApiKey": "",

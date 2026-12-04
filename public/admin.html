@@ -812,11 +812,17 @@
                   <input type="number" id="newCouponMinOrder" value="499" min="0" placeholder="499" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-900 focus:outline-none">
                 </div>
               </div>
-              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-1">
-                <label class="inline-flex items-center space-x-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
-                  <input type="checkbox" id="newCouponFirstOrderOnly" class="w-4 h-4 rounded border-slate-300 text-purple-700 focus:ring-purple-500">
-                  <span>First Order Only <span class="text-[10px] font-semibold text-slate-500">(Checked strictly on server — blocked on 2nd+ order)</span></span>
-                </label>
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pt-1">
+                <div class="space-y-1.5">
+                  <label class="flex items-center space-x-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                    <input type="checkbox" id="newCouponFirstOrderOnly" class="w-4 h-4 rounded border-slate-300 text-purple-700 focus:ring-purple-500">
+                    <span>First Order Only <span class="text-[10px] font-semibold text-slate-500">(Checked strictly on server — blocked on 2nd+ order)</span></span>
+                  </label>
+                  <label class="flex items-center space-x-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                    <input type="checkbox" id="newCouponHideAtCheckout" class="w-4 h-4 rounded border-slate-300 text-indigo-700 focus:ring-indigo-500">
+                    <span>Hide at Checkout <span class="text-[10px] font-semibold text-slate-500">(Secret code — won't show in checkout list, user must type manually to claim)</span></span>
+                  </label>
+                </div>
                 <button type="submit" class="bg-purple-700 hover:bg-purple-800 text-white font-black px-4 py-2 rounded-xl text-xs shadow flex items-center justify-center space-x-1.5 transition shrink-0">
                   <i class="fa-solid fa-plus text-[10px]"></i>
                   <span>Add Coupon Code</span>
@@ -833,8 +839,31 @@
             </div>
           </div>
 
-          <!-- Section 4: PayU Gateway & General -->
+          <!-- Section 4: Payment Modes (COD Live Control) & PayU Gateway -->
           <div class="bg-white border border-slate-200 rounded-3xl p-5 shadow-sm space-y-4">
+            <!-- Cash on Delivery (COD) 100% Live ON/OFF Control -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+              <div class="flex items-start space-x-3">
+                <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black text-sm shrink-0">
+                  <i class="fa-solid fa-money-bill-wave"></i>
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h4 class="font-black text-xs sm:text-sm text-slate-900">Cash on Delivery (COD) Payment Mode</h4>
+                    <span id="settingCodStatusBadge" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">COD ON • Live at Checkout</span>
+                  </div>
+                  <p class="text-[11px] text-slate-500 mt-0.5">Turn COD ON or OFF live for all customers on Web &amp; App checkout. When OFF, only Online Payment (UPI/Card) is shown.</p>
+                </div>
+              </div>
+              <label class="inline-flex items-center space-x-2.5 cursor-pointer select-none shrink-0 self-end sm:self-center">
+                <span class="text-xs font-extrabold text-slate-700">Allow COD</span>
+                <span class="relative inline-flex items-center">
+                  <input type="checkbox" id="settingCodEnabled" checked onchange="window.toggleCodPaymentMode(this.checked)" class="sr-only peer">
+                  <span class="w-11 h-6 bg-rose-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-400 rounded-full peer peer-checked:bg-emerald-600 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:shadow after:transition-all peer-checked:after:translate-x-5"></span>
+                </span>
+              </label>
+            </div>
+
             <div class="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h4 class="font-black text-xs text-slate-900">PayU Payment Gateway (India)</h4>
@@ -2268,6 +2297,10 @@
         <label class="flex items-center space-x-2 text-xs font-bold text-slate-700 pt-1 cursor-pointer select-none">
           <input type="checkbox" id="couponFirstOrderOnly" class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
           <span>First Order Only (Strictly verified on server)</span>
+        </label>
+        <label class="flex items-center space-x-2 text-xs font-bold text-slate-700 cursor-pointer select-none">
+          <input type="checkbox" id="couponHideAtCheckout" class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+          <span>Hide at Checkout (User must type code manually to claim)</span>
         </label>
         <div class="flex justify-end space-x-2 pt-3">
           <button type="button" onclick="window.closeModal('couponModal')" class="px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100 rounded-xl">Cancel</button>
@@ -8094,7 +8127,10 @@
       const buildHeaders = async (forceRefresh) => {
         const headers = { 'Content-Type': 'application/json' };
         if (forceRefresh) {
-          try { sessionStorage.removeItem('nutrolix_admin_session_token'); } catch (_) {}
+          try {
+            sessionStorage.removeItem('nutrolix_admin_token');
+            sessionStorage.removeItem('nutrolix_admin_session_token');
+          } catch (_) {}
         }
         if (typeof window.ensureAdminSessionToken === 'function') {
           const adminToken = await window.ensureAdminSessionToken();
@@ -8153,6 +8189,7 @@
       const minOrder = Math.max(0, parseFloat(document.getElementById("couponMinOrder")?.value || "0") || 0);
       const maxDiscount = Math.max(0, parseFloat(document.getElementById("couponMaxDiscount")?.value || "0") || 0);
       const firstOrderOnly = Boolean(document.getElementById("couponFirstOrderOnly")?.checked || isFirstOrderCouponCodeOrTitle(code, title));
+      const hideAtCheckout = Boolean(document.getElementById("couponHideAtCheckout")?.checked);
 
       if (!code) return alert("Please enter coupon code");
       if (!Number.isFinite(value) || value <= 0) return alert("Please enter a valid discount value");
@@ -8165,6 +8202,7 @@
         minOrder,
         maxDiscount,
         firstOrderOnly,
+        hideAtCheckout,
         active: true,
         status: 'Active'
       };
@@ -8187,7 +8225,8 @@
 
       window.closeModal("couponModal");
       window.renderCouponsList();
-      window.showAdminNotification("✓ Coupon " + code + " saved & active" + (firstOrderOnly ? " (1st Order Only)" : "") + "!");
+      const flagsTxt = [firstOrderOnly ? "1st Order Only" : "", hideAtCheckout ? "Hidden at Checkout" : ""].filter(Boolean).join(", ");
+      window.showAdminNotification("✓ Coupon " + code + " saved & active" + (flagsTxt ? " (" + flagsTxt + ")" : "") + "!");
     };
 
     // -------------------------------------------------------------
@@ -8204,6 +8243,7 @@
       taxPercent: 5.0,
       payuEnabled: true,
       payuIsLive: true,
+      codEnabled: true,
       payuMerchantKey: "bbLKDj",
       payuMerchantSalt: "hXZhMuxn8Sq4VHKHxVubFVDQqZRgX8zZ"
     };
@@ -8225,6 +8265,7 @@
           const discountLabel = c.type === 'percentage' ? `${Number(c.value) || 0}% OFF` : `₹${Number(c.value) || 0} OFF`;
           const minOrderAmt = Number(c.minOrder) || 0;
           const isFirstOnly = Boolean(c.firstOrderOnly || c.first_order_only || isFirstOrderCouponCodeOrTitle(c.code, c.title));
+          const isHiddenAtCheckout = Boolean(c.hideAtCheckout || c.hide_at_checkout || c.hiddenAtCheckout || c.secretCoupon);
           return `
         <div class="p-3 bg-purple-50/70 rounded-2xl border border-purple-200 flex items-center justify-between gap-2 shadow-xs">
           <div class="min-w-0">
@@ -8232,11 +8273,15 @@
               <span class="font-black text-xs text-purple-900 tracking-wider">${safeCode}</span>
               <span class="text-[9px] bg-purple-200 text-purple-800 font-extrabold px-1.5 py-0.5 rounded">${discountLabel}</span>
               ${isFirstOnly ? '<span class="text-[9px] bg-amber-100 text-amber-800 border border-amber-300 font-extrabold px-1.5 py-0.5 rounded">1st Order Only</span>' : ''}
+              ${isHiddenAtCheckout ? '<span class="text-[9px] bg-slate-800 text-white font-extrabold px-1.5 py-0.5 rounded">🔒 Hidden at Checkout</span>' : ''}
             </div>
-            <div class="text-[10px] text-slate-500 mt-0.5">Min Order: ₹${minOrderAmt}</div>
-            <div class="mt-1.5">
+            <div class="text-[10px] text-slate-500 mt-0.5">Min Order: ₹${minOrderAmt}${isHiddenAtCheckout ? ' • Manual Type Only' : ''}</div>
+            <div class="mt-1.5 flex flex-wrap gap-1.5">
               <button type="button" onclick="window.toggleCouponFirstOrderOnly(decodeURIComponent('${safeCodeAttr}'))" class="text-[10px] font-bold px-2 py-0.5 rounded-lg border transition ${isFirstOnly ? 'bg-amber-500 text-white border-amber-600' : 'bg-white text-slate-600 border-slate-300 hover:border-purple-400'}">
                 ${isFirstOnly ? '✓ 1st Order Only: ON' : '1st Order Only: OFF'}
+              </button>
+              <button type="button" onclick="window.toggleCouponHideAtCheckout(decodeURIComponent('${safeCodeAttr}'))" class="text-[10px] font-bold px-2 py-0.5 rounded-lg border transition ${isHiddenAtCheckout ? 'bg-slate-800 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300 hover:border-indigo-400'}">
+                ${isHiddenAtCheckout ? '🔒 Hidden at Checkout: ON' : '👁️ Show at Checkout'}
               </button>
             </div>
           </div>
@@ -8276,6 +8321,32 @@
       }
     };
 
+    window.toggleCouponHideAtCheckout = async function(code) {
+      const norm = String(code || '').trim().toUpperCase();
+      if (!norm) return;
+      const prevCoupons = (window.storeCoupons || []).map(c => ({ ...c }));
+      let toggledTo = false;
+      window.storeCoupons = (window.storeCoupons || []).map(c => {
+        if (String(c.code || '').trim().toUpperCase() === norm) {
+          toggledTo = !Boolean(c.hideAtCheckout || c.hide_at_checkout || c.hiddenAtCheckout || c.secretCoupon);
+          return { ...c, hideAtCheckout: toggledTo };
+        }
+        return c;
+      });
+      localStorage.setItem('nutrolix_coupons', JSON.stringify(window.storeCoupons));
+      window.renderCouponsList();
+      try {
+        await postAdminCouponsToServer(window.storeCoupons);
+        window.renderCouponsList();
+        window.showAdminNotification(`✓ ${norm}: ${toggledTo ? 'Hidden at Checkout (Manual type only)' : 'Visible at Checkout'} — live!`);
+      } catch (err) {
+        window.storeCoupons = prevCoupons;
+        localStorage.setItem('nutrolix_coupons', JSON.stringify(window.storeCoupons));
+        window.renderCouponsList();
+        alert('Failed to update coupon on server: ' + err.message);
+      }
+    };
+
     window.addNewCoupon = async function(e) {
       if (e && e.preventDefault) e.preventDefault();
       const code = (document.getElementById('newCouponCode')?.value || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -8283,6 +8354,7 @@
       const val = parseFloat(document.getElementById('newCouponValue')?.value || '10');
       const minOrder = Math.max(0, parseFloat(document.getElementById('newCouponMinOrder')?.value || '0') || 0);
       const firstOrderOnly = Boolean(document.getElementById('newCouponFirstOrderOnly')?.checked || isFirstOrderCouponCodeOrTitle(code));
+      const hideAtCheckout = Boolean(document.getElementById('newCouponHideAtCheckout')?.checked);
 
       if (!code) {
         alert('Please enter a coupon code.');
@@ -8302,6 +8374,7 @@
         discountPercent: val,
         minOrder,
         firstOrderOnly,
+        hideAtCheckout,
         active: true,
         status: 'Active'
       });
@@ -8322,7 +8395,9 @@
       if (document.getElementById('newCouponCode')) document.getElementById('newCouponCode').value = '';
       if (document.getElementById('newCouponValue')) document.getElementById('newCouponValue').value = '';
       if (document.getElementById('newCouponFirstOrderOnly')) document.getElementById('newCouponFirstOrderOnly').checked = false;
-      window.showAdminNotification(`✓ Coupon "${code}" saved & live${firstOrderOnly ? ' (1st Order Only)' : ''}!`);
+      if (document.getElementById('newCouponHideAtCheckout')) document.getElementById('newCouponHideAtCheckout').checked = false;
+      const flagsTxt = [firstOrderOnly ? '1st Order Only' : '', hideAtCheckout ? 'Hidden at Checkout' : ''].filter(Boolean).join(', ');
+      window.showAdminNotification(`✓ Coupon "${code}" saved & live${flagsTxt ? ' (' + flagsTxt + ')' : ''}!`);
     };
 
     window.deleteCoupon = async function(code) {
@@ -8371,6 +8446,17 @@
 
       const payuLive = document.getElementById("settingPayuLive");
       if (payuLive) payuLive.checked = window.storeSettings.payuIsLive !== false;
+
+      const codEnabled = window.storeSettings.codEnabled !== false;
+      const codToggle = document.getElementById("settingCodEnabled");
+      if (codToggle) codToggle.checked = codEnabled;
+      const codBadge = document.getElementById("settingCodStatusBadge");
+      if (codBadge) {
+        codBadge.textContent = codEnabled ? "COD ON • Live at Checkout" : "COD OFF • Online Payment Only";
+        codBadge.className = codEnabled
+          ? "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200"
+          : "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200";
+      }
 
       const disp = document.getElementById("announcementDisplay");
       if (disp) disp.innerText = window.storeSettings.announcement || defaultAnn;
@@ -8457,6 +8543,18 @@
 
     window.soundAlertEnabled = true;
 
+    window.toggleCodPaymentMode = async function(isEnabled) {
+      const nextCod = Boolean(isEnabled);
+      window.storeSettings.codEnabled = nextCod;
+      applyStoreSettingsToAdminUI();
+      await window.saveAllStoreSettings(true);
+      window.showAdminNotification(
+        nextCod
+          ? "✓ Cash on Delivery (COD) is now ON — live on Customer Checkout!"
+          : "✓ Cash on Delivery (COD) is now OFF — Online Payment Only live!"
+      );
+    };
+
     // Save All Store Settings (Point 5) - Works 100% on Click & syncs live to Firestore
     window.saveAllStoreSettings = async function(silent = false) {
       const name = document.getElementById("settingStoreName")?.value || "Nutrolix";
@@ -8466,6 +8564,8 @@
       const freeDeliveryAbove = parseFloat((document.getElementById("settingFreeThreshold") || document.getElementById("settingFreeDeliveryAbove"))?.value || "499");
       const taxPercent = parseFloat(document.getElementById("settingTaxPercent")?.value || "5.0");
       const payuIsLive = document.getElementById("settingPayuLive")?.checked !== false;
+      const codEl = document.getElementById("settingCodEnabled");
+      const codEnabled = codEl ? Boolean(codEl.checked) : (window.storeSettings.codEnabled !== false);
 
       const cName = (document.getElementById("settingCloudinaryName")?.value || "").trim();
       const cPreset = (document.getElementById("settingCloudinaryPreset")?.value || "").trim();
@@ -8485,6 +8585,7 @@
         freeDeliveryThreshold: freeDeliveryAbove,
         taxPercent,
         payuIsLive,
+        codEnabled,
         cloudinaryCloudName: cName || window.storeSettings.cloudinaryCloudName || "muy6zdcd",
         cloudinaryPreset: cPreset || window.storeSettings.cloudinaryPreset || "ml_default",
         cloudinaryApiKey: cApiKey,

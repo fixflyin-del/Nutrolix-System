@@ -480,7 +480,7 @@
           <div class="space-y-2 text-xs font-bold">
             <!-- 1. Online Payment (Default Selected & Visually Preferred) -->
             <label class="relative cursor-pointer block">
-              <input type="radio" name="paymentMethod" value="PayU Online Payment" checked onchange="window.updatePaymentMethodUi && window.updatePaymentMethodUi()" class="peer sr-only">
+              <input type="radio" id="onlinePayRadioInput" name="paymentMethod" value="PayU Online Payment" checked onchange="window.updatePaymentMethodUi && window.updatePaymentMethodUi()" class="peer sr-only">
               <div class="px-3.5 py-3 rounded-xl border-2 border-slate-200 bg-white hover:border-emerald-400 peer-checked:border-emerald-600 peer-checked:bg-gradient-to-r peer-checked:from-emerald-50 peer-checked:to-teal-50/70 peer-checked:shadow-md peer-checked:shadow-emerald-600/10 transition">
                 <div class="flex items-start justify-between gap-2">
                   <div class="flex items-center space-x-2.5 min-w-0">
@@ -506,9 +506,9 @@
               </div>
             </label>
 
-            <!-- 2. Cash on Delivery (Secondary Option, Zero Extra Fee) -->
-            <label class="relative cursor-pointer block">
-              <input type="radio" name="paymentMethod" value="Cash on Delivery" onchange="window.updatePaymentMethodUi && window.updatePaymentMethodUi()" class="peer sr-only">
+            <!-- 2. Cash on Delivery (Secondary Option, Live Controlled from Admin Store Settings) -->
+            <label id="codPaymentOptionWrap" class="relative cursor-pointer block">
+              <input type="radio" id="codPayRadioInput" name="paymentMethod" value="Cash on Delivery" onchange="window.updatePaymentMethodUi && window.updatePaymentMethodUi()" class="peer sr-only">
               <div class="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-slate-300 peer-checked:border-2 peer-checked:border-slate-700 peer-checked:bg-slate-100/80 transition flex items-center justify-between gap-2">
                 <div class="flex items-center space-x-2.5 min-w-0">
                   <span class="w-7 h-7 rounded-lg bg-slate-200/80 text-slate-600 flex items-center justify-center shrink-0 text-xs">
@@ -525,6 +525,11 @@
               </div>
             </label>
           </div>
+
+          <p id="codDisabledNotice" class="hidden text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5">
+            <i class="fa-solid fa-circle-info text-amber-600"></i>
+            <span>Cash on Delivery is currently unavailable. Please pay securely via UPI, GPay, PhonePe, or Card.</span>
+          </p>
 
           <p id="paymentMethodHint" class="text-[10px] font-bold text-emerald-700 bg-emerald-50/80 border border-emerald-100 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5">
             <i class="fa-solid fa-bolt text-emerald-600"></i>
@@ -834,8 +839,33 @@
           : '<i class="fa-solid fa-lock text-sm"></i><span>Confirm &amp; Place COD Order</span>';
       }
     };
+    window.applyLivePaymentMethodSettings = function() {
+      const settings = getStoreSettings();
+      const codAllowed = settings.codEnabled !== false;
+      const codWrap = document.getElementById('codPaymentOptionWrap');
+      const codRadio = document.getElementById('codPayRadioInput') || document.querySelector('input[name="paymentMethod"][value="Cash on Delivery"]');
+      const onlineRadio = document.getElementById('onlinePayRadioInput') || document.querySelector('input[name="paymentMethod"][value="PayU Online Payment"]');
+      const codNotice = document.getElementById('codDisabledNotice');
+
+      if (codWrap) codWrap.classList.toggle('hidden', !codAllowed);
+      if (codNotice) codNotice.classList.toggle('hidden', codAllowed);
+      if (codRadio) {
+        codRadio.disabled = !codAllowed;
+        if (!codAllowed && codRadio.checked) {
+          codRadio.checked = false;
+          if (onlineRadio) onlineRadio.checked = true;
+        }
+      }
+      if (!codAllowed && onlineRadio && !onlineRadio.checked) {
+        onlineRadio.checked = true;
+      }
+      if (typeof window.updatePaymentMethodUi === 'function') {
+        window.updatePaymentMethodUi();
+      }
+    };
+
     document.addEventListener('DOMContentLoaded', () => {
-      try { window.updatePaymentMethodUi(); } catch (_) {}
+      try { window.applyLivePaymentMethodSettings(); } catch (_) {}
     });
 
     function getCartSignature() {
@@ -881,11 +911,12 @@
         return {
           deliveryFee: s.deliveryFee !== undefined ? Number(s.deliveryFee) : 49,
           freeDeliveryThreshold: freeThreshold,
+          codEnabled: s.codEnabled !== false,
           announcement: s.announcement || '🔥 Flat 10% OFF on all functional foods! Code: NUTRO10 • Free Delivery Above ₹499',
           announcementActive: s.announcementActive !== false
         };
       } catch (_) {
-        return { deliveryFee: 49, freeDeliveryThreshold: 499 };
+        return { deliveryFee: 49, freeDeliveryThreshold: 499, codEnabled: true };
       }
     }
 
@@ -1044,6 +1075,7 @@
 
     function isCouponVisibleForCustomer(c) {
       if (!c || c.active === false) return false;
+      if (c.hideAtCheckout) return false;
       if (c.firstOrderOnly && customerOrderHistoryState.hasPriorOrders) {
         return false;
       }
@@ -1054,9 +1086,10 @@
       try {
         const host = window.NUTROLIX_API_HOST || '';
         if (window.location.protocol === 'file:' && !host) return;
+        const ts = Date.now();
         const [sRes, cRes] = await Promise.all([
-          fetch(host + '/api/settings', { cache: 'no-store' }).catch(() => null),
-          fetch(host + '/api/coupons', { cache: 'no-store' }).catch(() => null)
+          fetch(`${host}/api/settings?fresh=1&_t=${ts}`, { cache: 'no-store' }).catch(() => null),
+          fetch(`${host}/api/coupons?fresh=1&_t=${ts}`, { cache: 'no-store' }).catch(() => null)
         ]);
         let changed = false;
         if (sRes && sRes.ok) {
@@ -1075,6 +1108,9 @@
           }
         }
         if (changed) {
+          if (typeof window.applyLivePaymentMethodSettings === 'function') {
+            window.applyLivePaymentMethodSettings();
+          }
           renderAvailableCoupons();
           renderSummary();
         }
@@ -1091,6 +1127,7 @@
       minOrder: 0,
       maxDiscount: 0,
       firstOrderOnly: false,
+      hideAtCheckout: false,
       active: true,
       appOnly: true
     };
@@ -1113,6 +1150,7 @@
             minOrder: Math.max(0, Number(c.minOrder || 0)),
             maxDiscount: Math.max(0, Number(c.maxDiscount || 0)),
             firstOrderOnly: Boolean(c.firstOrderOnly || c.first_order_only || isFirstOrderCouponCodeOrTitle(code, title)),
+            hideAtCheckout: Boolean(c.hideAtCheckout || c.hide_at_checkout || c.hiddenAtCheckout || c.secretCoupon),
             active: c.active !== false && c.status !== 'Inactive',
             appOnly: Boolean(c.appOnly || code === 'APP10')
           };
@@ -1306,23 +1344,16 @@
       }
 
       const allCoupons = getStoreCoupons();
-      const match = allCoupons.find(c => c.code === code && c.active !== false);
+      const match = allCoupons.find(c => c.code === code && c.active !== false) || null;
 
-      if (!match) {
-        appliedCoupon = null;
-        setOfferProgressFeedback('Invalid or inactive coupon code.', true);
-        renderSummary();
-        return;
-      }
-
-      const minOrder = Number(match.minOrder || 0);
-      if (match.appOnly && !isAppUser) {
+      const minOrder = match ? Number(match.minOrder || 0) : 0;
+      if (match && match.appOnly && !isAppUser) {
         appliedCoupon = null;
         setOfferProgressFeedback(`📱 ${match.code} is exclusive to the Nutrolix Android App! <a href="${PLAY_STORE_APP_URL}" target="_blank" rel="noopener noreferrer" class="underline text-emerald-700 ml-1">Download on Google Play →</a>`, true);
         renderSummary();
         return;
       }
-      if (subtotal < minOrder) {
+      if (match && subtotal < minOrder) {
         appliedCoupon = null;
         setOfferProgressFeedback(`⚠️ ${match.code} requires minimum order value of ₹${minOrder}.`, true);
         renderSummary();
@@ -1332,7 +1363,7 @@
       // Strict First-Order-Only Guard: block repeat customers immediately & require login/mobile before applying
       const custId = getCurrentCustomerIdentity();
       applyFastLocalEligibilitySnapshot();
-      if (match.firstOrderOnly) {
+      if (match && match.firstOrderOnly) {
         if (customerOrderHistoryState.hasPriorOrders) {
           appliedCoupon = null;
           setOfferProgressFeedback(`⚠️ ${match.code} is valid only on your first order.`, true);
@@ -1348,7 +1379,7 @@
         }
       }
 
-      // Server-side authoritative verification (enforces firstOrderOnly, minOrder, maxDiscount & active status while keeping APP10 stacked)
+      // Server-side authoritative verification (supports freshly created hidden coupons & enforces firstOrderOnly, minOrder, maxDiscount & active status)
       try {
         const host = window.NUTROLIX_API_HOST || '';
         const valRes = await fetch(host + '/api/coupons/validate', {
@@ -1370,7 +1401,7 @@
         if (valRes.ok && valData) {
           if (!valData.valid || !valData.coupon) {
             appliedCoupon = null;
-            if (match.firstOrderOnly && /first order/i.test(String(valData.error || ''))) {
+            if ((match && match.firstOrderOnly) && /first order/i.test(String(valData.error || ''))) {
               customerOrderHistoryState = {
                 key: custId.key,
                 checked: true,
@@ -1380,7 +1411,7 @@
               try { if (custId.key) sessionStorage.setItem(`nutrolix_prior_orders_${custId.key}`, '1'); } catch (_) {}
               renderAvailableCoupons();
             }
-            setOfferProgressFeedback(`⚠️ ${valData.error || 'This coupon is not eligible for your order.'}`, true);
+            setOfferProgressFeedback(`⚠️ ${valData.error || 'Invalid or inactive coupon code.'}`, true);
             renderSummary();
             return;
           }
@@ -1392,6 +1423,7 @@
             minOrder: Number(srvCoupon.minOrder || 0),
             maxDiscount: Number(srvCoupon.maxDiscount || 0),
             firstOrderOnly: Boolean(srvCoupon.firstOrderOnly || isFirstOrderCouponCodeOrTitle(srvCoupon.code, srvCoupon.title)),
+            hideAtCheckout: Boolean(srvCoupon.hideAtCheckout),
             discountPercent: srvCoupon.type === 'percentage' ? Number(srvCoupon.value || 0) : 0,
             appOnly: Boolean(srvCoupon.appOnly)
           };
@@ -1405,9 +1437,17 @@
             setOfferProgressFeedback(`🎉 Coupon ${srvCoupon.code} applied! ${savedText} saved.`, false);
           }
           renderSummary();
+          if (!match) syncLiveCartConfig();
           return;
         }
       } catch (_) {}
+
+      if (!match) {
+        appliedCoupon = null;
+        setOfferProgressFeedback('Invalid or inactive coupon code.', true);
+        renderSummary();
+        return;
+      }
 
       // NEVER apply a first-order-only coupon offline without server verification
       if (match.firstOrderOnly) {
@@ -3095,6 +3135,16 @@
 
       const paymentMethod = document.querySelector('input[name="paymentMethod"]:checked') ? document.querySelector('input[name="paymentMethod"]:checked').value : 'PayU Online Payment';
       const settings = getStoreSettings();
+      if (settings.codEnabled === false && !paymentMethod.includes('PayU') && !paymentMethod.includes('Online')) {
+        if (typeof window.applyLivePaymentMethodSettings === 'function') window.applyLivePaymentMethodSettings();
+        isExecutingOrderPlacement = false;
+        if (btn) {
+          btn.disabled = false;
+          if (typeof window.updatePaymentMethodUi === 'function') window.updatePaymentMethodUi();
+        }
+        alert('Cash on Delivery (COD) is currently disabled. Please pay via Online Payment.');
+        return;
+      }
       const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
       const couponBd = getCombinedCouponBreakdown(subtotal);
       const couponDiscount = couponBd.totalDiscount;
@@ -3346,7 +3396,8 @@
           }
         } catch (payuErr) {
           isExecutingOrderPlacement = false;
-          alert('PayU Gateway error: ' + payuErr.message + '. Your cart is saved — please retry or choose Cash on Delivery.');
+          const codAllowedNow = getStoreSettings().codEnabled !== false;
+          alert('PayU Gateway error: ' + payuErr.message + (codAllowedNow ? '. Your cart is saved — please retry or choose Cash on Delivery.' : '. Your cart is saved — please retry Online Payment.'));
           if (btn) {
             btn.disabled = false;
             if (typeof window.updatePaymentMethodUi === 'function') {
@@ -3380,6 +3431,9 @@
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data || !data.success || !data.order) {
+            if (data && data.code === 'COD_DISABLED') {
+              syncLiveCartConfig();
+            }
             throw new Error((data && data.error) || `Order server error (${res.status})`);
           }
           serverAdminNotified = Boolean(data.adminNotified || data.order.adminNotified);
@@ -3490,9 +3544,9 @@
           });
         }
       });
-      window.addEventListener('pageshow', (e) => {
+      window.addEventListener('pageshow', () => {
         resetCheckoutSubmittingState();
-        if (e.persisted) syncLiveCartConfig();
+        syncLiveCartConfig();
         refreshCustomerCouponEligibility(false);
       });
       document.addEventListener('visibilitychange', () => {
@@ -3502,6 +3556,14 @@
           refreshCustomerCouponEligibility(false);
         }
       });
+      window.addEventListener('focus', () => {
+        syncLiveCartConfig();
+      });
+      if (!window.__cartLiveConfigInterval) {
+        window.__cartLiveConfigInterval = setInterval(() => {
+          if (document.visibilityState === 'visible') syncLiveCartConfig();
+        }, 15000);
+      }
 
       // Reactive cross-device Firebase / Firestore sync listeners
       window.addEventListener('nutrolix:auth-changed', () => {
@@ -3525,6 +3587,9 @@
           renderAvailableCoupons();
           renderSummary();
         } else if (e.key === 'nutrolix_store_settings') {
+          if (typeof window.applyLivePaymentMethodSettings === 'function') {
+            window.applyLivePaymentMethodSettings();
+          }
           renderSummary();
         }
       });

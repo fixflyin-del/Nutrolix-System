@@ -150,6 +150,7 @@ function normalizeStoreSettingsPayload(raw, prev = {}) {
     taxPercent: 5.0,
     payuEnabled: true,
     payuIsLive: true,
+    codEnabled: true,
     cloudinaryCloudName: 'muy6zdcd',
     cloudinaryPreset: 'ml_default',
     cloudinaryApiKey: '',
@@ -164,8 +165,12 @@ function normalizeStoreSettingsPayload(raw, prev = {}) {
       : (raw && raw.freeDeliveryThreshold !== undefined ? raw.freeDeliveryThreshold
         : (merged.freeDeliveryAbove !== undefined ? merged.freeDeliveryAbove : merged.freeDeliveryThreshold))) || 499
   );
+  const resolvedCod = raw && raw.codEnabled !== undefined
+    ? Boolean(raw.codEnabled)
+    : (merged.codEnabled !== false);
   merged.isOpen = resolvedOpen;
   merged.storeOpen = resolvedOpen;
+  merged.codEnabled = resolvedCod;
   merged.freeDeliveryAbove = resolvedFree;
   merged.freeDeliveryThreshold = resolvedFree;
   merged.deliveryFee = Number(merged.deliveryFee !== undefined ? merged.deliveryFee : 49);
@@ -1008,6 +1013,7 @@ function normalizeStoreCouponRecord(c) {
   const active = c.active !== false && String(c.status || '').toLowerCase() !== 'inactive';
   const title = String(c.title || (type === 'flat' ? `Flat ₹${value} OFF` : `${value}% OFF`)).trim();
   const firstOrderOnly = Boolean(c.firstOrderOnly || c.first_order_only || isFirstOrderCouponCodeOrTitle(code, title));
+  const hideAtCheckout = Boolean(c.hideAtCheckout || c.hide_at_checkout || c.hiddenAtCheckout || c.secretCoupon);
   return {
     code,
     title,
@@ -1017,6 +1023,7 @@ function normalizeStoreCouponRecord(c) {
     minOrder,
     maxDiscount,
     firstOrderOnly,
+    hideAtCheckout,
     appOnly: Boolean(c.appOnly || code === 'APP10'),
     active,
     status: active ? 'Active' : 'Inactive'
@@ -1034,6 +1041,7 @@ const DEFAULT_APP10_COUPON = {
   minOrder: 0,
   maxDiscount: 0,
   firstOrderOnly: false,
+  hideAtCheckout: false,
   appOnly: true,
   active: true,
   status: 'Active'
@@ -1077,8 +1085,8 @@ async function validateAndCalculateOrderPricing({
 } = {}) {
   const settingsFile = path.join(PUBLIC_DIR, 'data', 'store_settings.json');
   const [storedSettings, adminCoupons] = await Promise.all([
-    readCatalogDocOrFallback('store_settings', settingsFile, {}),
-    getAuthoritativeAdminCoupons()
+    readCatalogDocOrFallback('store_settings', settingsFile, {}, { forceFresh: true }),
+    getAuthoritativeAdminCoupons({ forceFresh: true })
   ]);
   const settings = normalizeStoreSettingsPayload(storedSettings, {});
 
@@ -3905,6 +3913,23 @@ const server = http.createServer(async (req, res) => {
               error: `Sorry, "${oosItems.join(', ')}" is currently Out of Stock. Please remove it from your cart to continue.`
             }));
             return;
+          }
+          // Enforce live Admin COD payment mode setting (block COD orders when COD is disabled)
+          const rawPayMethod = String(order.paymentMethod || '').toLowerCase();
+          const isCodRequest = (/cod|cash/.test(rawPayMethod) && !/payu|online|upi|card|net.?bank/.test(rawPayMethod));
+          if (isCodRequest) {
+            const settingsFile = path.join(PUBLIC_DIR, 'data', 'store_settings.json');
+            const liveRawSettings = await readCatalogDocOrFallback('store_settings', settingsFile, {}, { forceFresh: true });
+            const liveSettings = normalizeStoreSettingsPayload(liveRawSettings, {});
+            if (liveSettings.codEnabled === false) {
+              res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+              res.end(JSON.stringify({
+                success: false,
+                code: 'COD_DISABLED',
+                error: 'Cash on Delivery (COD) is currently disabled. Please select Online Payment to complete your order.'
+              }));
+              return;
+            }
           }
           // Authoritative server-side pricing & admin-only coupon enforcement (never trust client discount)
           const pricing = await validateAndCalculateOrderPricing({
@@ -6877,6 +6902,8 @@ const server = http.createServer(async (req, res) => {
           reqOrigin === 'https://nutrolix.in' ||
           reqOrigin === 'https://www.nutrolix.in' ||
           reqOrigin === 'https://nutrolixweb.vercel.app' ||
+          reqOrigin === 'https://appassets.androidplatform.net' ||
+          reqOrigin === 'https://localhost' ||
           reqOrigin === 'null' ||
           /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(reqOrigin) ||
           /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)
