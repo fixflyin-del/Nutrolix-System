@@ -28,6 +28,22 @@
   <script defer src="assets/nutrolix-analytics.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'nutro-dark': '#064E3B',
+            'nutro-forest': '#0F3E2E',
+            'nutro-emerald': '#059669',
+            'nutro-light': '#10B981',
+            'nutro-orange': '#EA580C',
+            'nutro-amber': '#F59E0B'
+          }
+        }
+      }
+    }
+  </script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #F8FAFC; }
@@ -117,7 +133,7 @@
             </div>
             <div class="space-y-1">
               <span class="text-[10px] font-black uppercase text-slate-400 tracking-wider">Registered Business Address</span>
-              <h4 class="font-extrabold text-sm text-slate-900">Nutrolix Wellness <span class="text-xs font-bold text-emerald-700">(Proprietorship)</span></h4>
+              <h4 class="font-extrabold text-sm text-slate-900">Nutrolix Wellness</h4>
               <p class="text-xs text-slate-600 leading-relaxed">
                 BBLD-L27 - 504, ASAVARI GRUHSANKUL PANVEL, Talode Pachnad, Near Pendhar Metro, Taloja, Navi Mumbai, District: Raigad, Maharashtra - 410208
               </p>
@@ -201,7 +217,7 @@
   </main>
 
   <!-- Comprehensive Premium Footer with Original Logo -->
-  <footer class="bg-nutro-forest text-slate-300 pt-16 pb-12 border-t border-emerald-950 mt-12">
+  <footer class="bg-nutro-forest text-slate-300 pt-16 pb-12 border-t border-emerald-950 mt-12" style="background-color: #0F3E2E !important; color: #cbd5e1 !important;">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 mb-12">
@@ -212,7 +228,7 @@
             <img src="assets/nutrolix-logo.png" alt="Nutrolix" class="h-10 w-auto object-contain bg-white rounded-xl p-1.5 shadow-md">
           </a>
           <p class="text-xs text-slate-400 leading-relaxed max-w-sm">
-            Nutrolix Wellness (Proprietorship) offers packaged healthy food products and ready foods with Pan-India delivery.
+            Nutrolix Wellness offers packaged healthy food products and ready foods with Pan-India delivery.
           </p>
           <div class="text-[11px] text-slate-400 leading-relaxed max-w-sm space-y-1">
             <div><strong class="text-slate-200">Registered Address:</strong> BBLD-L27 - 504, ASAVARI GRUHSANKUL PANVEL, Talode Pachnad, Near Pendhar Metro, Taloja, Navi Mumbai, District: Raigad, Maharashtra - 410208</div>
@@ -284,7 +300,7 @@
       <!-- Bottom Bar -->
       <div class="pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
         <div>
-          © 2026 Nutrolix Wellness (Proprietorship). All rights reserved.
+          © 2026 Nutrolix Wellness. All rights reserved.
         </div>
         <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
           <span class="text-slate-400">GSTIN: 27DIGPA0882P1ZW</span>

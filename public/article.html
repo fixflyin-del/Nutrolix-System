@@ -57,6 +57,22 @@
   <!-- Tailwind CSS & Font Awesome -->
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'nutro-dark': '#064E3B',
+            'nutro-forest': '#0F3E2E',
+            'nutro-emerald': '#059669',
+            'nutro-light': '#10B981',
+            'nutro-orange': '#EA580C',
+            'nutro-amber': '#F59E0B'
+          }
+        }
+      }
+    }
+  </script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #FAFAFA; }
@@ -314,11 +330,11 @@
   </main>
 
   <!-- Comprehensive Footer -->
-  <footer class="bg-nutro-forest text-slate-300 pt-12 pb-8 border-t border-emerald-950 text-xs">
+  <footer class="bg-nutro-forest text-slate-300 pt-12 pb-8 border-t border-emerald-950 text-xs" style="background-color: #0F3E2E !important; color: #cbd5e1 !important;">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
       <img src="assets/nutrolix-logo.png" alt="Nutrolix" class="h-9 w-auto mx-auto object-contain bg-white rounded-xl p-1.5 shadow">
       <p class="text-slate-400 max-w-lg mx-auto leading-relaxed">
-        Nutrolix Wellness (Proprietorship) offers packaged healthy food products and ready foods with Pan-India delivery.
+        Nutrolix Wellness offers packaged healthy food products and ready foods with Pan-India delivery.
       </p>
       <p class="text-[11px] text-slate-400 max-w-xl mx-auto leading-relaxed">
         Registered Address: BBLD-L27 - 504, ASAVARI GRUHSANKUL PANVEL, Talode Pachnad, Near Pendhar Metro, Taloja, Navi Mumbai, District: Raigad, Maharashtra - 410208 • GSTIN: 27DIGPA0882P1ZW • Email: <a href="mailto:nutrolix.in@gmail.com" class="text-emerald-300 hover:underline">nutrolix.in@gmail.com</a>
@@ -333,7 +349,7 @@
       </div>
       <div class="nutrolix-pwa-footer-slot flex justify-center"></div>
       <div class="text-slate-500 text-[11px] pt-4 border-t border-white/10">
-        © 2026 Nutrolix Wellness (Proprietorship). All rights reserved.
+        © 2026 Nutrolix Wellness. All rights reserved.
       </div>
     </div>
   </footer>
