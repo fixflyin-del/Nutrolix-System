@@ -2277,7 +2277,7 @@
           </span>
           <div>
             <p class="text-xs font-black text-teal-950">Live Tracking ID (AWB Number)</p>
-            <p class="text-[10px] text-teal-800">Customer ko order track karne par AWB dalne ki zaroorat nahi padegi — direct live tracking show hogi.</p>
+            <p class="text-[10px] text-teal-800">AWB daalte hi automatic live tracking active ho jayegi — Out for Delivery, Delivery Failed aur Delivered apne aap update honge.</p>
           </div>
         </div>
         <div>
@@ -5012,6 +5012,11 @@
         });
 
         const st = window.normalizeOrderStatus(order.status || 'New');
+        const awbCode = String(order.trackingNumber || order.awb || '').trim();
+        const hasAwb = Boolean(awbCode);
+        const isAutoTracked = hasAwb && (st === 'In Transit' || st === 'Out for Delivery' || st === 'Delivery Failed');
+        const trackOrigin = (window.location && /^https?:/i.test(window.location.origin)) ? window.location.origin : 'https://www.nutrolix.com';
+        const trackOrderUrl = `${trackOrigin}/track/${encodeURIComponent(order.id)}`;
 
         let cardAccent = 'border-l-emerald-500 border-slate-200';
         let statusPill = '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-100 text-rose-700 border border-rose-200"><span class="w-1.5 h-1.5 rounded-full bg-rose-600 animate-ping"></span>NEW ORDER</span>';
@@ -5050,7 +5055,21 @@
         } else if (st === 'In Transit') {
           cardAccent = 'border-l-teal-500 border-teal-200/80';
           statusPill = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-teal-100 text-teal-800 border border-teal-200"><i class="fa-solid fa-truck-fast text-[9px]"></i>IN TRANSIT</span>';
-          primaryActionHtml = `
+          primaryActionHtml = hasAwb ? `
+            <div class="flex-1 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-teal-50/90 border border-teal-200/90 flex items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-teal-500 animate-pulse shrink-0"></span>
+                <div class="min-w-0">
+                  <p class="text-[11px] font-black text-teal-950 leading-tight truncate">Live Auto-Tracking Active</p>
+                  <p class="text-[10px] font-semibold text-teal-700 leading-tight truncate">Status &amp; WhatsApp auto-update via live courier</p>
+                </div>
+              </div>
+              <button type="button" onclick="window.openExternalAdminUrl('${trackOrderUrl}')" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 font-black text-[10px] shrink-0 transition inline-flex items-center gap-1 cursor-pointer">
+                <i class="fa-solid fa-satellite-dish text-[9px]"></i>
+                <span>Live</span>
+              </button>
+            </div>
+          ` : `
             <button onclick="window.advanceOrderStatus('${safeId}', 'Out for Delivery', this)" class="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-black text-sm shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-2">
               <i class="fa-solid fa-motorcycle text-base"></i>
               <span>Out for Delivery</span>
@@ -5060,7 +5079,21 @@
         } else if (st === 'Out for Delivery') {
           cardAccent = 'border-l-indigo-500 border-indigo-200/80';
           statusPill = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800 border border-indigo-200"><i class="fa-solid fa-motorcycle text-[9px]"></i>OUT FOR DELIVERY</span>';
-          primaryActionHtml = `
+          primaryActionHtml = hasAwb ? `
+            <div class="flex-1 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-indigo-50/90 border border-indigo-200/90 flex items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse shrink-0"></span>
+                <div class="min-w-0">
+                  <p class="text-[11px] font-black text-indigo-950 leading-tight truncate">Auto-Synced • Out for Delivery</p>
+                  <p class="text-[10px] font-semibold text-indigo-700 leading-tight truncate">Will auto-mark Delivered via live courier scan</p>
+                </div>
+              </div>
+              <button type="button" onclick="window.openExternalAdminUrl('${trackOrderUrl}')" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-300 font-black text-[10px] shrink-0 transition inline-flex items-center gap-1 cursor-pointer">
+                <i class="fa-solid fa-satellite-dish text-[9px]"></i>
+                <span>Live</span>
+              </button>
+            </div>
+          ` : `
             <button onclick="window.advanceOrderStatus('${safeId}', 'Delivered', this)" class="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] text-white font-black text-sm shadow-md shadow-emerald-700/20 transition flex items-center justify-center gap-2">
               <i class="fa-solid fa-circle-check text-base"></i>
               <span>Mark Delivered</span>
@@ -5069,7 +5102,21 @@
         } else if (st === 'Delivery Failed') {
           cardAccent = 'border-l-rose-600 border-rose-200 ring-1 ring-rose-100';
           statusPill = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300"><i class="fa-solid fa-triangle-exclamation text-[9px]"></i>${order.isRto ? 'RTO / FAILED' : 'DELIVERY FAILED'}</span>`;
-          primaryActionHtml = `
+          primaryActionHtml = hasAwb ? `
+            <div class="flex-1 min-h-[46px] px-3.5 py-2.5 rounded-xl bg-rose-50/90 border border-rose-200 flex items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-rose-600 animate-pulse shrink-0"></span>
+                <div class="min-w-0">
+                  <p class="text-[11px] font-black text-rose-950 leading-tight truncate">Auto-Synced • ${order.isRto ? 'RTO / Return Active' : 'Delivery Failed'}</p>
+                  <p class="text-[10px] font-semibold text-rose-700 leading-tight truncate">Tracking courier re-attempt &amp; delivery automatically</p>
+                </div>
+              </div>
+              <button type="button" onclick="window.openExternalAdminUrl('${trackOrderUrl}')" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 font-black text-[10px] shrink-0 transition inline-flex items-center gap-1 cursor-pointer">
+                <i class="fa-solid fa-satellite-dish text-[9px]"></i>
+                <span>Live</span>
+              </button>
+            </div>
+          ` : `
             <button onclick="window.advanceOrderStatus('${safeId}', 'Out for Delivery', this)" class="flex-1 min-h-[46px] px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-1.5">
               <i class="fa-solid fa-rotate-right text-xs"></i>
               <span>Re-Attempt</span>
@@ -5241,13 +5288,15 @@
                 </div>
               ` : ''}
 
-              <!-- Row 5: Auto-Converting Primary Action Button (Zero Dropdown!) -->
+              <!-- Row 5: Auto-Converting Primary Action Button (or Read-Only Live Auto-Tracking Bar for AWB Orders) -->
               ${isActive ? `
                 <div class="flex items-center gap-2 pt-1">
                   ${primaryActionHtml}
-                  <button onclick="window.openCancelOrderModal('${safeId}')" title="Cancel Order" aria-label="Cancel Order" class="w-11 min-h-[46px] rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-200 flex items-center justify-center active:scale-95 transition shrink-0">
-                    <i class="fa-solid fa-xmark text-base"></i>
-                  </button>
+                  ${isAutoTracked ? '' : `
+                    <button onclick="window.openCancelOrderModal('${safeId}')" title="Cancel Order" aria-label="Cancel Order" class="w-11 min-h-[46px] rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-200 flex items-center justify-center active:scale-95 transition shrink-0">
+                      <i class="fa-solid fa-xmark text-base"></i>
+                    </button>
+                  `}
                 </div>
               ` : ''}
 
