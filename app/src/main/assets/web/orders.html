@@ -364,6 +364,14 @@
               <i class="fa-solid fa-circle-xmark text-base text-rose-600"></i>
               <span>This order was cancelled. Need assistance or refund help? Chat with Nutrolix support below.</span>
             </div>
+
+            <div id="deliveryFailedStatusNotice" class="hidden p-4 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs mb-3 flex items-start gap-2.5">
+              <i class="fa-solid fa-triangle-exclamation text-base text-rose-600 mt-0.5 shrink-0"></i>
+              <div class="space-y-0.5">
+                <p class="font-black text-rose-900">Delivery Attempt Failed</p>
+                <p id="deliveryFailedReasonText" class="font-semibold text-rose-800">Our courier partner could not complete delivery. Tap WhatsApp Support below to reschedule or confirm your address.</p>
+              </div>
+            </div>
             
             <div id="deliveryStepperContainer" class="relative">
               <div class="hidden sm:block absolute top-5 left-6 right-6 h-1 bg-slate-200 -z-0">
@@ -921,7 +929,8 @@
     function getStatusBadgeClass(status) {
       const s = String(status || '').toLowerCase();
       if (s.includes('cancel') || s.includes('reject')) return 'bg-rose-50 text-rose-800 border border-rose-200';
-      if (s.includes('out for delivery') || s.includes('out_for_delivery') || s.includes('dispatch') || s.includes('ship') || s.includes('packed') || s.includes('ready')) return 'bg-amber-50 text-amber-800 border border-amber-200';
+      if (s.includes('delivery fail') || s.includes('delivery_fail') || s.includes('undeliver') || s.includes('ndr') || /\brto\b/.test(s)) return 'bg-rose-100 text-rose-800 border border-rose-300';
+      if (s.includes('out for delivery') || s.includes('out_for_delivery') || s.includes('dispatch') || s.includes('ship') || s.includes('transit') || s.includes('packed') || s.includes('ready')) return 'bg-amber-50 text-amber-800 border border-amber-200';
       if (s.includes('deliver') || s.includes('complete')) return 'bg-emerald-50 text-emerald-800 border border-emerald-200';
       if (s.includes('process') || s.includes('prepar')) return 'bg-purple-50 text-purple-800 border border-purple-200';
       return 'bg-blue-50 text-blue-800 border border-blue-200';
@@ -962,7 +971,8 @@
           : `<span class="text-[9px] px-2 py-0.5 rounded-full font-black bg-amber-100 text-amber-900 border border-amber-200 whitespace-nowrap">📦 Packaged Store Order</span>`;
 
         const sLower = status.toLowerCase();
-        const isDelivered = !sLower.includes('out for delivery') && !sLower.includes('out_for_delivery') && !sLower.includes('cancel') && (sLower.includes('deliver') || sLower.includes('complet'));
+        const isFailedStatus = sLower.includes('delivery fail') || sLower.includes('delivery_fail') || sLower.includes('undeliver') || sLower.includes('ndr') || /\brto\b/.test(sLower);
+        const isDelivered = !isFailedStatus && !sLower.includes('out for delivery') && !sLower.includes('out_for_delivery') && !sLower.includes('cancel') && (sLower.includes('deliver') || sLower.includes('complet'));
         const isReviewed = isDelivered && Boolean(window.NutrolixReviews && typeof window.NutrolixReviews.hasReviewForOrder === 'function' && window.NutrolixReviews.hasReviewForOrder(orderId));
 
         return `
@@ -1028,18 +1038,34 @@
 
       const sLower = status.toLowerCase();
       const cancelNotice = document.getElementById('cancelledStatusNotice');
+      const failNotice = document.getElementById('deliveryFailedStatusNotice');
+      const failReasonEl = document.getElementById('deliveryFailedReasonText');
       const stepperBox = document.getElementById('deliveryStepperContainer');
+      const isCancelledSt = sLower.includes('cancel') || sLower.includes('reject');
+      const isFailedSt = sLower.includes('delivery fail') || sLower.includes('delivery_fail') || sLower.includes('undeliver') || sLower.includes('ndr') || /\brto\b/.test(sLower);
 
-      if (sLower.includes('cancel') || sLower.includes('reject')) {
+      if (isCancelledSt) {
         if (cancelNotice) cancelNotice.classList.remove('hidden');
+        if (failNotice) failNotice.classList.add('hidden');
         if (stepperBox) stepperBox.classList.add('opacity-40');
+      } else if (isFailedSt) {
+        if (cancelNotice) cancelNotice.classList.add('hidden');
+        if (failNotice) failNotice.classList.remove('hidden');
+        if (failReasonEl) {
+          failReasonEl.textContent = order.deliveryFailReason
+            ? `${order.deliveryFailReason}. Tap WhatsApp Support below if you need help rescheduling delivery.`
+            : 'Our courier partner could not complete delivery. Tap WhatsApp Support below to reschedule or confirm your address.';
+        }
+        if (stepperBox) stepperBox.classList.remove('opacity-40');
       } else {
         if (cancelNotice) cancelNotice.classList.add('hidden');
+        if (failNotice) failNotice.classList.add('hidden');
         if (stepperBox) stepperBox.classList.remove('opacity-40');
       }
 
       let stepLevel = 1;
-      if (sLower.includes('process') || sLower.includes('prepar')) stepLevel = 2;
+      if (isFailedSt) stepLevel = 4;
+      else if (sLower.includes('process') || sLower.includes('prepar')) stepLevel = 2;
       else if (sLower.includes('pack') || sLower.includes('ready') || sLower.includes('dispatch') || sLower.includes('ship') || sLower.includes('transit')) stepLevel = 3;
       else if (sLower.includes('out for delivery') || sLower.includes('out_for_delivery') || sLower === 'ofd') stepLevel = 4;
       else if (sLower.includes('deliver') || sLower.includes('complete')) stepLevel = 5;
@@ -1049,8 +1075,10 @@
         const node = document.getElementById(`stepNode-${i}`);
         if (!node) continue;
         const iconContainer = node.querySelector('div');
-        iconContainer.className = (i <= stepLevel && !sLower.includes('cancel'))
-          ? 'w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0 shadow'
+        iconContainer.className = (i <= stepLevel && !isCancelledSt)
+          ? (isFailedSt && i === 4
+              ? 'w-10 h-10 rounded-full bg-rose-600 text-white flex items-center justify-center text-sm shrink-0 shadow'
+              : 'w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0 shadow')
           : 'w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0';
       }
 
@@ -1152,7 +1180,7 @@
       document.getElementById('detailGrandTotal').textContent = `₹${order.grandTotal || order.total || 0}`;
 
       const reviewBox = document.getElementById('deliveredReviewPromptBox');
-      if (!order.guestTrackingView && !sLower.includes('out for delivery') && !sLower.includes('out_for_delivery') && !sLower.includes('cancel') && (sLower.includes('deliver') || sLower.includes('complete'))) {
+      if (!order.guestTrackingView && !isFailedSt && !sLower.includes('out for delivery') && !sLower.includes('out_for_delivery') && !isCancelledSt && (sLower.includes('deliver') || sLower.includes('complete'))) {
         reviewBox.classList.remove('hidden');
         const hasRev = Boolean(window.NutrolixReviews && typeof window.NutrolixReviews.hasReviewForOrder === 'function' && window.NutrolixReviews.hasReviewForOrder(ordIdText));
         const existingRev = hasRev && window.NutrolixReviews.getReviewForOrder ? window.NutrolixReviews.getReviewForOrder(ordIdText) : null;
@@ -1355,16 +1383,40 @@
           card.classList.remove('hidden');
         }
 
-        // Sync top status badge & 5-step stepper if live courier has a newer status (e.g. Out for Delivery / Delivered)
-        if (sh.liveCourierConnected && sh.currentStatus) {
-          const liveLower = String(sh.currentStatus).toLowerCase();
+        // Sync top status badge, Delivery Failed banner & 5-step stepper automatically from live courier status
+        if (sh.liveCourierConnected && (sh.liveStage || sh.currentStatus)) {
+          const liveStage = String(sh.liveStage || '').toLowerCase();
+          const liveLower = String(sh.currentStatus || '').toLowerCase();
+          const isLiveFailed = liveStage === 'delivery_failed' || liveLower.includes('delivery fail') || liveLower.includes('undeliver') || liveLower.includes('ndr') || /\brto\b/.test(liveLower);
           let liveStep = 0;
-          if (liveLower.includes('deliver') && !liveLower.includes('out') && !liveLower.includes('un')) liveStep = 5;
-          else if (liveLower.includes('out for delivery') || liveLower.includes('out_for_delivery') || liveLower === 'ofd') liveStep = 4;
-          else if (liveLower.includes('transit') || liveLower.includes('hub') || liveLower.includes('ship') || liveLower.includes('dispatch') || liveLower.includes('pick')) liveStep = 3;
+          let displayStatus = sh.currentStatus || ord.status || '';
+          if (isLiveFailed) {
+            liveStep = 4;
+            displayStatus = 'Delivery Failed';
+          } else if (liveStage === 'delivered' || (liveLower.includes('deliver') && !liveLower.includes('out') && !liveLower.includes('un'))) {
+            liveStep = 5;
+            displayStatus = 'Delivered';
+          } else if (liveStage === 'out_for_delivery' || liveLower.includes('out for delivery') || liveLower.includes('out_for_delivery') || liveLower === 'ofd') {
+            liveStep = 4;
+            displayStatus = 'Out for Delivery';
+          } else if (liveStage === 'in_transit' || liveLower.includes('transit') || liveLower.includes('hub') || liveLower.includes('ship') || liveLower.includes('dispatch') || liveLower.includes('pick')) {
+            liveStep = 3;
+          }
           if (liveStep >= 3) {
             const badgeEl = document.getElementById('detailStatusBadge');
-            if (badgeEl) badgeEl.textContent = sh.currentStatus;
+            if (badgeEl && displayStatus) {
+              badgeEl.textContent = displayStatus;
+              badgeEl.className = 'px-3 py-1 rounded-full text-xs font-black ' + getStatusBadgeClass(displayStatus);
+            }
+            const failNotice = document.getElementById('deliveryFailedStatusNotice');
+            const failReasonEl = document.getElementById('deliveryFailedReasonText');
+            if (failNotice) failNotice.classList.toggle('hidden', !isLiveFailed);
+            if (isLiveFailed && failReasonEl) {
+              const reasonTxt = sh.deliveryFailReason || ord.deliveryFailReason || '';
+              failReasonEl.textContent = reasonTxt
+                ? `${reasonTxt}. Tap WhatsApp Support below if you need help rescheduling delivery.`
+                : 'Our courier partner could not complete delivery. Tap WhatsApp Support below to reschedule or confirm your address.';
+            }
             const barEl = document.getElementById('stepperProgressBar');
             if (barEl) barEl.style.width = ((liveStep - 1) * 25) + '%';
             for (let i = 1; i <= 5; i++) {
@@ -1373,7 +1425,9 @@
               const iconContainer = node.querySelector('div');
               if (iconContainer) {
                 iconContainer.className = i <= liveStep
-                  ? 'w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0 shadow'
+                  ? (isLiveFailed && i === 4
+                      ? 'w-10 h-10 rounded-full bg-rose-600 text-white flex items-center justify-center text-sm shrink-0 shadow'
+                      : 'w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0 shadow')
                   : 'w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0';
               }
             }

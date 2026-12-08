@@ -278,7 +278,8 @@
       function statusToStepIndex(statusStr) {
         const s = String(statusStr || '').toLowerCase();
         if (s.includes('cancel') || s.includes('reject')) return -1;
-        if (s.includes('rto') || s.includes('return')) return 9;
+        if (/\brto\b/.test(s) || s.includes('return to origin')) return 9;
+        if (s.includes('delivery fail') || s.includes('delivery_fail') || s.includes('undeliver') || s.includes('failed attempt') || s.includes('ndr') || s.includes('not delivered')) return 8;
         if (s.includes('deliver') && !s.includes('out') && !s.includes('un')) return 4;
         if (s.includes('out for delivery') || s.includes('out_for_delivery') || s === 'ofd') return 3;
         if (s.includes('transit') || s.includes('ship') || s.includes('hub') || s.includes('reach') || s.includes('scan') || s.includes('forward')) return 2;
@@ -405,14 +406,15 @@
         const effectiveStatus = shipment.currentStatus || order.status || 'Confirmed';
         const stepIdx = statusToStepIndex(effectiveStatus);
         const isCancelled = stepIdx === -1;
-        const isRto = stepIdx === 9;
+        const isRto = stepIdx === 9 || Boolean(shipment.isRto);
+        const isDeliveryFailed = !isRto && (stepIdx === 8 || shipment.liveStage === 'delivery_failed');
 
         document.getElementById('resOrderId').textContent = '#' + (order.orderId || order.id || '—');
         document.getElementById('resLiveDotPill').classList.toggle('hidden', !liveConnected);
 
         const badge = document.getElementById('resStatusBadge');
-        badge.textContent = effectiveStatus;
-        badge.className = (isCancelled || isRto)
+        badge.textContent = isDeliveryFailed ? 'Delivery Failed' : effectiveStatus;
+        badge.className = (isCancelled || isRto || isDeliveryFailed)
           ? 'text-xs font-black px-3 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200'
           : (stepIdx === 4
               ? 'text-xs font-black px-3 py-1 rounded-full bg-emerald-400 text-emerald-950 shadow-xs'
@@ -428,29 +430,34 @@
         document.getElementById('resCustomer').textContent = [cust.name, cust.phone].filter(Boolean).join(' • ');
 
         const cancelBanner = document.getElementById('resCancelledBanner');
-        cancelBanner.classList.toggle('hidden', !isCancelled && !isRto);
+        cancelBanner.classList.toggle('hidden', !isCancelled && !isRto && !isDeliveryFailed);
         if (isCancelled) {
           document.getElementById('resCancelTitle').textContent = 'This order was cancelled';
           document.getElementById('resCancelReason').textContent = order.cancelReason || 'Order cancelled. For refund assistance, contact Nutrolix Support.';
         } else if (isRto) {
           document.getElementById('resCancelTitle').textContent = 'Shipment Returning to Origin (RTO)';
-          document.getElementById('resCancelReason').textContent = 'Courier marked this shipment as Return to Origin. Contact Nutrolix Support on WhatsApp for quick help.';
+          document.getElementById('resCancelReason').textContent = shipment.deliveryFailReason || 'Courier marked this shipment as Return to Origin. Contact Nutrolix Support on WhatsApp for quick help.';
+        } else if (isDeliveryFailed) {
+          document.getElementById('resCancelTitle').textContent = 'Delivery Attempt Failed — Action Needed';
+          document.getElementById('resCancelReason').textContent = (shipment.deliveryFailReason || order.deliveryFailReason)
+            ? `${shipment.deliveryFailReason || order.deliveryFailReason}. Tap WhatsApp Support below to confirm address or reschedule delivery.`
+            : 'Courier could not complete delivery on this attempt. Tap WhatsApp Support below to reschedule.';
         }
 
         const stepperEl = document.getElementById('resProgressStepper');
         stepperEl.classList.toggle('hidden', isCancelled);
         if (!isCancelled) {
-          const activeStage = isRto ? 2 : stepIdx;
+          const activeStage = isRto ? 2 : (isDeliveryFailed ? 3 : stepIdx);
           stepperEl.innerHTML = STEP_DEFS.map((st, idx) => {
             const done = idx <= activeStage;
             const current = idx === activeStage;
-            const label = (isRto && idx === 4) ? 'Returning' : st.label;
+            const label = (isRto && idx === 4) ? 'Returning' : ((isDeliveryFailed && idx === 3) ? 'Attempt Failed' : st.label);
             return `
               <div class="flex flex-col items-center text-center gap-1.5">
                 <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center text-sm transition ${
                   done
                     ? (current
-                        ? (isRto ? 'bg-amber-600 text-white shadow-md ring-4 ring-amber-100' : 'bg-emerald-700 text-white shadow-md ring-4 ring-emerald-100')
+                        ? (isDeliveryFailed ? 'bg-rose-600 text-white shadow-md ring-4 ring-rose-100' : (isRto ? 'bg-amber-600 text-white shadow-md ring-4 ring-amber-100' : 'bg-emerald-700 text-white shadow-md ring-4 ring-emerald-100'))
                         : 'bg-emerald-100 text-emerald-800')
                     : 'bg-slate-100 text-slate-400'
                 }">

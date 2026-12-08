@@ -1000,11 +1000,13 @@
                 <button type="button" onclick="window.copyWaToken('{awb}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{awb}</button>
                 <button type="button" onclick="window.copyWaToken('{tracking_url}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{tracking_url}</button>
                 <button type="button" onclick="window.copyWaToken('{tracking_slug}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{tracking_slug}</button>
+                <button type="button" onclick="window.copyWaToken('{failure_reason}')" class="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold cursor-pointer">{failure_reason}</button>
+                <button type="button" onclick="window.copyWaToken('{courier_location}')" class="px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold cursor-pointer">{courier_location}</button>
                 <button type="button" onclick="window.copyWaToken('{cancel_reason}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{cancel_reason}</button>
               </div>
             </div>
 
-            <!-- 6 Order Stage Cards -->
+            <!-- 7 Order Stage Cards (including Automatic Delivery Failed / NDR) -->
             <div id="waStagesContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <div class="col-span-full text-center py-4 text-xs text-slate-500 font-semibold">Loading WhatsApp order stages...</div>
             </div>
@@ -1043,19 +1045,23 @@
                   <i class="fa-solid fa-truck-fast"></i>
                 </div>
                 <div>
-                  <h3 class="text-sm font-black text-slate-900">ZipyPost White-Label Branded Tracking Portal</h3>
-                  <p class="text-[11px] text-slate-600">Customers track their shipments on your own Nutrolix-branded page using Order ID or AWB number. Ready to plug in your ZipyPost API credentials &amp; code anytime.</p>
+                  <h3 class="text-sm font-black text-slate-900">ZipyPost Live Auto-Tracking &amp; Status Sync</h3>
+                  <p class="text-[11px] text-slate-600">Orders with AWB auto-sync live Delhivery / Blue Dart / courier scans every 10 min, automatically update Admin &amp; Customer to Out for Delivery, Delivery Failed, or Delivered, and send Fast2SMS WhatsApp alerts.</p>
                 </div>
               </div>
-              <span id="zipyPostStatusBadge" class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold px-2.5 py-1 rounded-full">✓ ZipyPost Tracking Live (#2327)</span>
+              <span id="zipyPostStatusBadge" class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold px-2.5 py-1 rounded-full">✓ ZipyPost Auto-Tracking Live (#2327)</span>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-teal-200 px-3.5 py-2.5">
               <div class="min-w-0">
                 <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Live Branded Tracking URL</span>
                 <a id="zipyPostPortalLink" href="/track" target="_blank" rel="noopener" class="text-xs font-mono font-extrabold text-teal-800 hover:underline break-all">https://nutrolix.in/track</a>
+                <p id="liveSyncStatusText" class="text-[10px] font-bold text-teal-700 mt-0.5">Auto-sync runs automatically for all active AWB orders.</p>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button" onclick="window.syncLiveShipmentsNow(this)" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] shadow-xs cursor-pointer flex items-center gap-1.5 transition">
+                  <i class="fa-solid fa-satellite-dish text-[10px]"></i><span>Sync Live AWB Now</span>
+                </button>
                 <button type="button" onclick="window.copyWaToken('https://nutrolix.in/track')" class="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-[11px] cursor-pointer">
                   <i class="fa-regular fa-copy mr-1"></i>Copy URL
                 </button>
@@ -1483,10 +1489,17 @@
             <h3 class="text-base sm:text-lg font-black text-slate-900 truncate">Orders</h3>
             <span id="liveOrdersHeaderPill" class="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">0 Live</span>
           </div>
-          <button onclick="window.loadPackagedOrders()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs shadow-xs transition flex items-center space-x-1.5 active:scale-95 shrink-0">
-            <i class="fa-solid fa-arrows-rotate text-emerald-700"></i>
-            <span>Refresh</span>
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="btnOrdersSyncLiveAwb" onclick="window.syncLiveShipmentsNow(this)" title="Fetch latest Delhivery/BlueDart/ZipyPost status for all AWB orders" class="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-extrabold text-xs shadow-xs transition flex items-center space-x-1.5 active:scale-95 cursor-pointer">
+              <i class="fa-solid fa-satellite-dish text-teal-700 text-[11px]"></i>
+              <span class="hidden sm:inline">Sync Live AWB</span>
+              <span class="sm:hidden">Sync AWB</span>
+            </button>
+            <button onclick="window.loadPackagedOrders()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs shadow-xs transition flex items-center space-x-1.5 active:scale-95 shrink-0">
+              <i class="fa-solid fa-arrows-rotate text-emerald-700"></i>
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
 
         <!-- Modern Segmented Pill Tabs: Ongoing | Out for Delivery | Completed -->
@@ -4236,6 +4249,7 @@
       if (!lower || lower === 'placed' || lower === 'order placed' || lower === 'pending' || lower === 'new' || lower === 'order confirmed' || lower === 'confirmed' || lower === 'accepted') return 'New';
       if (lower === 'processing' || lower === 'preparing' || lower === 'in preparation' || lower === 'cooking') return 'Preparing';
       if (lower === 'ready' || lower === 'packed' || lower === 'packed & ready' || lower === 'packed_ready') return 'Ready';
+      if (lower.includes('delivery fail') || lower.includes('delivery_fail') || lower.includes('undeliver') || lower.includes('ndr') || /\brto\b/.test(lower) || lower.includes('return to origin')) return 'Delivery Failed';
       if (lower === 'dispatched' || lower === 'shipped' || lower === 'in transit' || lower === 'in_transit') return 'In Transit';
       if (lower === 'out_for_delivery' || lower === 'out for delivery' || lower === 'ofd') return 'Out for Delivery';
       if (lower === 'delivered' || lower === 'completed') return 'Delivered';
@@ -4390,7 +4404,7 @@
         const stNorm = window.normalizeOrderStatus(o.status);
         const amount = Number(o.grandTotal || o.total || 0);
         const paySt = String(o.paymentStatus || '').toUpperCase();
-        if (['New', 'Preparing', 'Ready', 'Out for Delivery'].includes(stNorm)) {
+        if (['New', 'Preparing', 'Ready', 'In Transit', 'Out for Delivery', 'Delivery Failed'].includes(stNorm)) {
           liveOrders++;
         }
         if (stNorm === 'Delivered') {
@@ -4514,7 +4528,7 @@
 
     window.isOrderOutForDelivery = function(statusRaw) {
       const st = window.normalizeOrderStatus(statusRaw);
-      return st === 'In Transit' || st === 'Out for Delivery';
+      return st === 'In Transit' || st === 'Out for Delivery' || st === 'Delivery Failed';
     };
 
     window.isOrderCompletedOrCancelled = function(statusRaw) {
@@ -5052,6 +5066,19 @@
               <span>Mark Delivered</span>
             </button>
           `;
+        } else if (st === 'Delivery Failed') {
+          cardAccent = 'border-l-rose-600 border-rose-200 ring-1 ring-rose-100';
+          statusPill = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300"><i class="fa-solid fa-triangle-exclamation text-[9px]"></i>${order.isRto ? 'RTO / FAILED' : 'DELIVERY FAILED'}</span>`;
+          primaryActionHtml = `
+            <button onclick="window.advanceOrderStatus('${safeId}', 'Out for Delivery', this)" class="flex-1 min-h-[46px] px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-rotate-right text-xs"></i>
+              <span>Re-Attempt</span>
+            </button>
+            <button onclick="window.advanceOrderStatus('${safeId}', 'Delivered', this)" class="flex-1 min-h-[46px] px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-circle-check text-xs"></i>
+              <span>Mark Delivered</span>
+            </button>
+          `;
         } else if (st === 'Delivered') {
           cardAccent = 'border-l-emerald-500/70 border-slate-200 opacity-90';
           statusPill = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200"><i class="fa-solid fa-check-double text-[9px]"></i>DELIVERED</span>';
@@ -5189,19 +5216,27 @@
                 ${payBadge}
               </div>
 
-              <!-- Live Tracking AWB Pill (Shown once AWB is saved or when In Transit / Out for Delivery) -->
-              ${(order.trackingNumber || st === 'In Transit' || st === 'Out for Delivery') ? `
-                <div class="flex items-center justify-between gap-2 bg-teal-50/80 border border-teal-200/80 rounded-xl px-3 py-2 text-[11px]">
-                  <div class="min-w-0 flex items-center gap-1.5">
-                    <i class="fa-solid fa-truck-fast text-teal-700 shrink-0"></i>
-                    ${order.trackingNumber
-                      ? `<span class="font-bold text-teal-950 truncate">AWB: <span class="font-mono font-black">${window.escapeAdminHtml(order.trackingNumber)}</span>${(order.courierName || order.courier) ? ` • ${window.escapeAdminHtml(order.courierName || order.courier)}` : ''}</span>`
-                      : `<span class="font-semibold text-amber-800">No AWB added yet</span>`}
+              <!-- Live Tracking AWB Pill & Auto-Synced Courier Scan Summary -->
+              ${(order.trackingNumber || st === 'In Transit' || st === 'Out for Delivery' || st === 'Delivery Failed') ? `
+                <div class="${st === 'Delivery Failed' ? 'bg-rose-50/90 border-rose-200' : 'bg-teal-50/80 border-teal-200/80'} border rounded-xl px-3 py-2 text-[11px] space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex items-center gap-1.5">
+                      <i class="fa-solid ${st === 'Delivery Failed' ? 'fa-triangle-exclamation text-rose-600' : 'fa-truck-fast text-teal-700'} shrink-0"></i>
+                      ${order.trackingNumber
+                        ? `<span class="font-bold ${st === 'Delivery Failed' ? 'text-rose-950' : 'text-teal-950'} truncate">AWB: <span class="font-mono font-black">${window.escapeAdminHtml(order.trackingNumber)}</span>${(order.courierName || order.courier) ? ` • ${window.escapeAdminHtml(order.courierName || order.courier)}` : ''}</span>`
+                        : `<span class="font-semibold text-amber-800">No AWB added yet</span>`}
+                    </div>
+                    ${isActive ? `
+                      <button type="button" onclick="window.openEditAwbModal('${safeId}')" class="px-2 py-1 rounded-lg bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 font-black text-[10px] shrink-0 transition cursor-pointer">
+                        <i class="fa-solid fa-pen mr-1 text-[9px]"></i>${order.trackingNumber ? 'Edit AWB' : '+ Add AWB'}
+                      </button>
+                    ` : ''}
                   </div>
-                  ${isActive ? `
-                    <button type="button" onclick="window.openEditAwbModal('${safeId}')" class="px-2 py-1 rounded-lg bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 font-black text-[10px] shrink-0 transition cursor-pointer">
-                      <i class="fa-solid fa-pen mr-1 text-[9px]"></i>${order.trackingNumber ? 'Edit AWB' : '+ Add AWB'}
-                    </button>
+                  ${(st === 'Delivery Failed' && order.deliveryFailReason) ? `
+                    <p class="text-[10px] font-extrabold text-rose-700 leading-snug"><i class="fa-solid fa-circle-exclamation mr-1"></i>Reason: ${window.escapeAdminHtml(order.deliveryFailReason)}</p>
+                  ` : ''}
+                  ${order.lastCourierScanSummary ? `
+                    <p class="text-[10px] font-semibold text-slate-600 truncate"><i class="fa-solid fa-satellite-dish text-emerald-600 mr-1"></i>Live: ${window.escapeAdminHtml(order.lastCourierScanSummary)}</p>
                   ` : ''}
                 </div>
               ` : ''}
@@ -9856,8 +9891,9 @@
       { key: 'order_confirmed', label: 'Order Confirmed', badge: 'Confirmed', description: 'Auto-sent when COD order is placed or online payment succeeds.', defaultVariables: '{customer_name}|{order_id}|{amount}', defaultButtonVariable: '{order_id}' },
       { key: 'preparing', label: 'Preparing / Prepping', badge: 'Prepping', description: 'Auto-sent when Admin marks the order Preparing / Processing.', defaultVariables: '{customer_name}|{order_id}', defaultButtonVariable: '{order_id}' },
       { key: 'in_transit', label: 'In Transit / Shipped', badge: 'In Transit', description: 'Auto-sent when order is Packed / Dispatched / Shipped / In Transit.', defaultVariables: '{customer_name}|{order_id}|{courier}|{awb}', defaultButtonVariable: '{tracking_slug}' },
-      { key: 'out_for_delivery', label: 'Out for Delivery', badge: 'Out for Delivery', description: 'Auto-sent when order is marked Out for Delivery.', defaultVariables: '{customer_name}|{order_id}|{courier}', defaultButtonVariable: '{tracking_slug}' },
-      { key: 'delivered', label: 'Delivered', badge: 'Delivered', description: 'Auto-sent when Admin marks the order Delivered.', defaultVariables: '{customer_name}|{order_id}', defaultButtonVariable: '{order_id}' },
+      { key: 'out_for_delivery', label: 'Out for Delivery', badge: 'Out for Delivery', description: 'Auto-sent when order is Out for Delivery (via live AWB courier sync or Admin).', defaultVariables: '{customer_name}|{order_id}|{courier}', defaultButtonVariable: '{tracking_slug}' },
+      { key: 'delivered', label: 'Delivered', badge: 'Delivered', description: 'Auto-sent when order is Delivered (automatically via live courier sync or Admin).', defaultVariables: '{customer_name}|{order_id}', defaultButtonVariable: '{order_id}' },
+      { key: 'delivery_failed', label: 'Delivery Failed / Undelivered', badge: 'Delivery Failed', description: 'Auto-sent when live courier reports Delivery Failed, Undelivered (NDR), or RTO.', defaultVariables: '{customer_name}|{order_id}|{failure_reason}', defaultButtonVariable: '{tracking_slug}' },
       { key: 'cancelled', label: 'Order Cancelled', badge: 'Cancelled', description: 'Auto-sent when an order is Cancelled.', defaultVariables: '{customer_name}|{order_id}|{cancel_reason}', defaultButtonVariable: '' }
     ];
 
@@ -10162,6 +10198,54 @@
         if (stEl) {
           stEl.textContent = `❌ Test failed: ${err && err.message ? err.message : 'Network error'}`;
           stEl.className = 'text-[11px] font-bold text-rose-700';
+        }
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerHTML = origHtml;
+        }
+      }
+    };
+
+    window.syncLiveShipmentsNow = async function(btnEl) {
+      const origHtml = btnEl ? btnEl.innerHTML : '';
+      const statusEl = document.getElementById('liveSyncStatusText');
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-[10px]"></i><span>Syncing...</span>';
+      }
+      if (statusEl) {
+        statusEl.textContent = 'Checking live Delhivery / Blue Dart / ZipyPost courier status for all active AWB orders...';
+        statusEl.className = 'text-[10px] font-bold text-amber-700 mt-0.5';
+      }
+      try {
+        const { ok, data } = await fetchWaAutomationWithAuth('/api/admin/sync-live-shipments', 'POST', {});
+        if (!ok || !data || !data.success) {
+          throw new Error((data && data.error) || 'Live shipment sync failed.');
+        }
+        const s = data.summary || {};
+        const msg = `Synced ${Number(s.checked || 0)} AWB order(s) • ${Number(s.updated || 0)} updated • ${Number(s.whatsappSent || 0)} auto WhatsApp sent.`;
+        if (statusEl) {
+          statusEl.textContent = '✅ ' + msg;
+          statusEl.className = 'text-[10px] font-bold text-emerald-700 mt-0.5';
+        }
+        if (typeof window.showToast === 'function') {
+          window.showToast(msg, 'success');
+        }
+        if (Number(s.updated || 0) > 0 && typeof window.loadPackagedOrders === 'function') {
+          await window.loadPackagedOrders();
+        }
+        if (typeof window.loadWhatsappAutomationSettings === 'function') {
+          window.loadWhatsappAutomationSettings(false);
+        }
+      } catch (err) {
+        const errText = (err && err.message) || 'Could not sync live shipments right now.';
+        if (statusEl) {
+          statusEl.textContent = '❌ ' + errText;
+          statusEl.className = 'text-[10px] font-bold text-rose-700 mt-0.5';
+        }
+        if (typeof window.showToast === 'function') {
+          window.showToast(errText, 'error');
         }
       } finally {
         if (btnEl) {

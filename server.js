@@ -11,9 +11,23 @@ const nutrolixPurge = require('./lib/nutrolix-purge');
 const nutrolixSeo = require('./lib/nutrolix-seo');
 const fast2smsWhatsapp = require('./lib/fast2sms-whatsapp');
 const zipyPostAdapter = require('./lib/zipypost-adapter');
+const liveShipmentSync = require('./lib/live-shipment-sync');
 
 const PORT = 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+function getLiveShipmentSyncDeps() {
+  return {
+    ordersFile: path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json'),
+    safeReadJson,
+    safeWriteJson,
+    invalidateOrdersCaches,
+    invalidateUserNotifCache,
+    publishLatestOrdersFeed,
+    dispatchPushToCustomer,
+    triggerAutoWhatsappForOrder
+  };
+}
 
 async function getLiveWhatsappAutomationSettings(forceFresh = false) {
   const waFile = path.join(PUBLIC_DIR, 'data', 'whatsapp_automation.json');
@@ -3938,17 +3952,46 @@ const server = http.createServer(async (req, res) => {
 
       const finalAwbVal = String(shipmentData.awb || awbVal || '').trim();
       const finalCourierVal = String(shipmentData.courier || courierVal || '').trim();
+      const liveClassified = shipmentData.liveCourierConnected
+        ? zipyPostAdapter.classifyLiveCourierStage(shipmentData)
+        : null;
+
+      // Opportunistically auto-sync live courier milestone (Out for Delivery / Delivery Failed / Delivered)
+      // to Firestore + Admin + Push + Fast2SMS WhatsApp in the background with strict deduplication
+      if (shipmentData.liveCourierConnected && liveClassified && liveClassified.stage) {
+        liveShipmentSync.syncSingleOrderLiveTracking(found, getLiveShipmentSyncDeps(), {
+          shipmentData
+        }).catch(() => {});
+      }
+
+      const liveTransitionPreview = liveClassified && liveClassified.stage
+        ? liveShipmentSync.evaluateCourierTransition(found.status, liveClassified.stage)
+        : null;
+      const effectiveOrderStatus = (liveTransitionPreview && liveTransitionPreview.shouldUpdateStatus && liveTransitionPreview.nextStatus)
+        ? liveTransitionPreview.nextStatus
+        : String(found.status || 'Confirmed');
+      const effectiveFailReason = String(
+        (liveClassified && liveClassified.stage === 'delivery_failed' && liveClassified.reason) ||
+        found.deliveryFailReason ||
+        ''
+      ).trim();
 
       const trackingPayload = {
         success: true,
         guestTrackingView: true,
-        shipment: shipmentData,
+        shipment: {
+          ...shipmentData,
+          liveStage: liveClassified ? liveClassified.stage : '',
+          deliveryFailReason: effectiveFailReason,
+          isRto: Boolean((liveClassified && liveClassified.isRto) || found.isRto)
+        },
         order: {
           id: resolvedOrderId,
           orderId: resolvedOrderId,
-          status: String(found.status || 'Confirmed'),
+          status: effectiveOrderStatus,
           statusUpdatedAt: String(found.statusUpdatedAt || ''),
           cancelReason: String(found.cancelReason || ''),
+          deliveryFailReason: effectiveFailReason,
           createdAt: found.createdAt || found.orderTime || '',
           timestamp: Number(found.timestamp || found.orderTimeMillis || 0),
           courierName: finalCourierVal,
@@ -4444,6 +4487,8 @@ const server = http.createServer(async (req, res) => {
   // Ultra-low-read 1-document polling endpoint for Admin App ring service & Admin Panel live delta watcher
   // Cost: 0 Firestore reads on 15s cache hit, or AT MOST 1 single document read (catalogStore/latest_orders_feed) regardless of total order count!
   if (reqPath === '/api/admin/live-orders-poll' && req.method === 'GET') {
+    // Trigger background live AWB courier status sync (debounced every 5 min, zero latency impact)
+    liveShipmentSync.syncAllActiveAwbOrders(getLiveShipmentSyncDeps(), { force: false }).catch(() => {});
     try {
       if (Array.isArray(LIVE_ORDERS_FEED_CACHE.val) && (Date.now() - LIVE_ORDERS_FEED_CACHE.ts) < LIVE_ORDERS_FEED_TTL_MS) {
         res.writeHead(200, NO_STORE_JSON_HEADERS);
@@ -4730,7 +4775,8 @@ const server = http.createServer(async (req, res) => {
           orderId,
           statusToPersist,
           updatedOrder.courier || courier,
-          updatedOrder.trackingNumber || trackingNumber
+          updatedOrder.trackingNumber || trackingNumber,
+          cancelReason
         );
         let logResult = null;
         if (copy && copy.title) {
@@ -4753,8 +4799,27 @@ const server = http.createServer(async (req, res) => {
           courier: updatedOrder.courier || courier,
           trackingNumber: updatedOrder.trackingNumber || trackingNumber,
           reason: cancelReason,
+          failureReason: normStatus.key === 'delivery_failed' ? (cancelReason || updatedOrder.deliveryFailReason || 'Delivery attempt unsuccessful') : '',
           statusLabel: copy ? copy.statusLabel : statusToPersist
         }).catch(() => ({ sent: false }));
+
+        if (whatsappAutoResult && whatsappAutoResult.sent && whatsappAutoResult.stageKey) {
+          const nextSentStages = {
+            ...(updatedOrder.whatsappSentStages && typeof updatedOrder.whatsappSentStages === 'object' ? updatedOrder.whatsappSentStages : {}),
+            [whatsappAutoResult.stageKey]: nowIso
+          };
+          updatedOrder.whatsappSentStages = nextSentStages;
+          if (idx >= 0) orders[idx] = updatedOrder;
+          safeWriteJson(ordersFile, orders);
+          nutrolixCore.firestorePatchBothDbs(`orders/${orderId}`, { whatsappSentStages: nextSentStages }).catch(() => null);
+        }
+
+        // As soon as Admin saves an AWB on an active order, kick off automatic real-time tracking sync
+        if ((trackingNumber || updatedOrder.trackingNumber) && !['delivered', 'cancelled'].includes(normStatus.key)) {
+          setTimeout(() => {
+            liveShipmentSync.syncSingleOrderLiveTracking(updatedOrder, getLiveShipmentSyncDeps(), { force: true }).catch(() => {});
+          }, 600);
+        }
 
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({
@@ -7467,7 +7532,8 @@ const server = http.createServer(async (req, res) => {
               widgetId: String(zp.widgetId || '')
             };
           })(),
-          recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs()
+          recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs(),
+          liveSyncStatus: liveShipmentSync.getLiveSyncStatus()
         }));
       } catch (err) {
         res.writeHead(500, waHeaders);
@@ -7510,9 +7576,10 @@ const server = http.createServer(async (req, res) => {
               grandTotal: 499,
               paymentMethod: 'Online Payment',
               status: stageKey,
-              courier: 'ZipyPost Express',
+              courier: 'Delhivery Express',
               trackingNumber: 'ZP123456789IN',
               cancelReason: 'Test cancellation preview',
+              deliveryFailReason: 'Customer not available at delivery address',
               items: [{ title: 'High Protein Atta 1kg', quantity: 1 }]
             };
             const testResult = await fast2smsWhatsapp.dispatchAutoWhatsappOrderUpdate({
@@ -7546,6 +7613,73 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify({ success: false, error: err.message || 'Unable to process WhatsApp automation request.' }));
         }
       });
+      return;
+    }
+  }
+
+  // Admin On-Demand & Status Endpoint for Automatic Live AWB Shipment Sync
+  if (reqPath === '/api/admin/sync-live-shipments') {
+    const reqOrigin = String(req.headers.origin || '').trim();
+    const allowedOrigin = (
+      reqOrigin === 'https://nutrolix.in' ||
+      reqOrigin === 'https://www.nutrolix.in' ||
+      reqOrigin === 'https://nutrolixweb.vercel.app' ||
+      reqOrigin === 'https://appassets.androidplatform.net' ||
+      reqOrigin === 'https://localhost' ||
+      reqOrigin === 'capacitor://localhost' ||
+      reqOrigin === 'null' ||
+      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(reqOrigin) ||
+      /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(reqOrigin) ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)
+    ) ? reqOrigin : 'https://nutrolix.in';
+    try { res.removeHeader('Access-Control-Allow-Origin'); } catch (_) {}
+    const syncHeaders = {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': allowedOrigin,
+      'Vary': 'Origin',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    };
+
+    const verifySyncAdmin = async () => {
+      const headerAdminToken = req.headers['x-nutrolix-admin-token'] || '';
+      const authHeader = req.headers['authorization'] || '';
+      let authorizedAdmin = nutrolixCore.verifyAdminSessionToken(headerAdminToken || authHeader);
+      if (!authorizedAdmin && authHeader) {
+        const decodedUser = await nutrolixCore.verifyFirebaseIdToken(authHeader, __dirname);
+        if (decodedUser && decodedUser.uid) {
+          if (decodedUser.email === 'nutrolix.in@gmail.com') {
+            authorizedAdmin = { email: decodedUser.email, role: 'ADMIN' };
+          } else {
+            const adminDoc = await nutrolixCore.firestoreGetFirstAvailable(`admins/${decodedUser.uid}`);
+            if (adminDoc && (adminDoc.role === 'admin' || adminDoc.isAdmin === true)) {
+              authorizedAdmin = { email: decodedUser.email || decodedUser.uid, role: 'ADMIN' };
+            }
+          }
+        }
+      }
+      return authorizedAdmin;
+    };
+
+    if (req.method === 'GET' || req.method === 'POST') {
+      try {
+        const authorizedAdmin = await verifySyncAdmin();
+        if (!authorizedAdmin) {
+          res.writeHead(401, syncHeaders);
+          res.end(JSON.stringify({ success: false, error: 'Admin authorization required.' }));
+          return;
+        }
+        if (req.method === 'GET') {
+          res.writeHead(200, syncHeaders);
+          res.end(JSON.stringify({ success: true, status: liveShipmentSync.getLiveSyncStatus() }));
+          return;
+        }
+        const summary = await liveShipmentSync.syncAllActiveAwbOrders(getLiveShipmentSyncDeps(), { force: true });
+        res.writeHead(200, syncHeaders);
+        res.end(JSON.stringify({ success: true, summary }));
+      } catch (err) {
+        res.writeHead(500, syncHeaders);
+        res.end(JSON.stringify({ success: false, error: err.message || 'Live shipment sync failed.' }));
+      }
       return;
     }
   }
@@ -8163,6 +8297,20 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Nutrolix Web & AI Server active on http://0.0.0.0:${PORT}`);
+    // Automatic background live courier tracker (syncs active AWB orders every 10 min)
+    const runScheduledLiveTrackingSync = () => {
+      liveShipmentSync.syncAllActiveAwbOrders(getLiveShipmentSyncDeps(), { force: false })
+        .then((sum) => {
+          if (sum && !sum.skipped && sum.updated > 0) {
+            console.log(`[LiveTrackSync] Checked ${sum.checked} AWB orders -> ${sum.updated} updated, ${sum.whatsappSent} WhatsApp sent.`);
+          }
+        })
+        .catch(() => {});
+    };
+    const bootTimer = setTimeout(runScheduledLiveTrackingSync, 45 * 1000);
+    if (bootTimer.unref) bootTimer.unref();
+    const pollTimer = setInterval(runScheduledLiveTrackingSync, 10 * 60 * 1000);
+    if (pollTimer.unref) pollTimer.unref();
   });
 }
 
