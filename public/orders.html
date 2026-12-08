@@ -393,11 +393,11 @@
 
                 <div class="flex sm:flex-col items-center sm:text-center space-x-3 sm:space-x-0" id="stepNode-3">
                   <div class="w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0">
-                    <i class="fa-solid fa-boxes-packing"></i>
+                    <i class="fa-solid fa-truck-fast"></i>
                   </div>
                   <div class="sm:mt-2">
-                    <p class="font-extrabold text-slate-700">Packed</p>
-                    <p class="text-[10px] text-slate-400">Ready for Dispatch</p>
+                    <p class="font-extrabold text-slate-700">In Transit</p>
+                    <p class="text-[10px] text-slate-400">Shipped &amp; On the Way</p>
                   </div>
                 </div>
 
@@ -407,7 +407,7 @@
                   </div>
                   <div class="sm:mt-2">
                     <p class="font-extrabold text-slate-700">Out for Delivery</p>
-                    <p class="text-[10px] text-slate-400">On the Way</p>
+                    <p class="text-[10px] text-slate-400">Arriving Today</p>
                   </div>
                 </div>
 
@@ -422,6 +422,46 @@
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- Automatic Real-Time Courier Tracking Card (Zero AWB Input Needed from Customer) -->
+          <div id="inlineLiveTrackingCard" class="hidden mt-4 pt-4 border-t border-slate-100 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-7 h-7 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center text-xs shrink-0">
+                  <i class="fa-solid fa-satellite-dish"></i>
+                </span>
+                <div>
+                  <h4 class="text-xs font-black text-slate-900">Real-Time Shipment Tracking</h4>
+                  <p id="inlineTrackProviderMeta" class="text-[10px] font-semibold text-slate-500">Live courier status synced automatically</p>
+                </div>
+              </div>
+              <button type="button" id="btnRefreshInlineTrack" onclick="window.refreshInlineLiveTracking()" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-extrabold flex items-center gap-1 transition cursor-pointer">
+                <i class="fa-solid fa-rotate text-[10px]"></i>
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-slate-50 rounded-2xl p-3 border border-slate-200/80 text-xs">
+              <div>
+                <span class="block text-[9px] font-extrabold uppercase tracking-wider text-slate-400">Courier Partner</span>
+                <span id="inlineTrackCourier" class="font-black text-slate-900">Nutrolix Logistics</span>
+              </div>
+              <div>
+                <span class="block text-[9px] font-extrabold uppercase tracking-wider text-slate-400">Tracking / AWB No.</span>
+                <div class="flex items-center gap-1.5">
+                  <span id="inlineTrackAwb" class="font-mono font-black text-emerald-800">Awaiting dispatch</span>
+                  <button type="button" id="btnCopyInlineAwb" onclick="window.copyInlineAwb()" class="hidden px-1.5 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer">Copy</button>
+                </div>
+              </div>
+              <div>
+                <span class="block text-[9px] font-extrabold uppercase tracking-wider text-slate-400">Expected Delivery</span>
+                <span id="inlineTrackEta" class="font-black text-slate-900">3–5 Business Days</span>
+              </div>
+            </div>
+
+            <!-- Live Scan History Timeline -->
+            <div id="inlineTrackTimeline" class="space-y-2.5 pt-1"></div>
           </div>
         </div>
 
@@ -1000,8 +1040,8 @@
 
       let stepLevel = 1;
       if (sLower.includes('process') || sLower.includes('prepar')) stepLevel = 2;
-      else if (sLower.includes('pack') || sLower.includes('ready')) stepLevel = 3;
-      else if (sLower.includes('out') || sLower.includes('dispatch') || sLower.includes('ship') || sLower.includes('transit')) stepLevel = 4;
+      else if (sLower.includes('pack') || sLower.includes('ready') || sLower.includes('dispatch') || sLower.includes('ship') || sLower.includes('transit')) stepLevel = 3;
+      else if (sLower.includes('out for delivery') || sLower.includes('out_for_delivery') || sLower === 'ofd') stepLevel = 4;
       else if (sLower.includes('deliver') || sLower.includes('complete')) stepLevel = 5;
 
       document.getElementById('stepperProgressBar').style.width = ((stepLevel - 1) * 25) + '%';
@@ -1015,10 +1055,14 @@
       }
 
       const ordIdText = order.id || order.orderId;
+      window.__activeTrackedOrderObj = order;
       const trackBtn = document.getElementById('btnOpenLiveCourierTrack');
       if (trackBtn) {
-        const trackSlug = String(order.trackingNumber || ordIdText || '').trim();
+        const trackSlug = String(ordIdText || order.trackingNumber || '').trim();
         trackBtn.href = trackSlug ? ('/track/' + encodeURIComponent(trackSlug)) : '/track';
+      }
+      if (typeof window.loadInlineLiveShipmentTracking === 'function') {
+        window.loadInlineLiveShipmentTracking(order);
       }
       const itemsListText = (order.items || []).map(it => `${it.title || it.name} (x${it.quantity || 1})`).join(', ');
       const whatsappMsg = `Hi Nutrolix Support, I need assistance with my Order #${ordIdText}.\nItems: ${itemsListText}\nTotal Amount: ₹${order.grandTotal || order.total}.\nPlease update me on delivery status.`;
@@ -1227,6 +1271,132 @@
 
     window.onAuthSignOutCallback = function() {
       checkAuthAndLoadOrders();
+    };
+
+    // Automatic Zero-AWB-Prompt Real-Time Courier Tracking inside My Orders
+    window.__inlineTrackedAwbValue = '';
+
+    window.copyInlineAwb = function() {
+      const awb = String(window.__inlineTrackedAwbValue || '').trim();
+      if (!awb) return;
+      const btn = document.getElementById('btnCopyInlineAwb');
+      const done = () => {
+        if (!btn) return;
+        const prev = btn.textContent;
+        btn.textContent = 'Copied ✓';
+        setTimeout(() => { btn.textContent = prev; }, 1500);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(awb).then(done).catch(() => {});
+      }
+    };
+
+    window.refreshInlineLiveTracking = function() {
+      if (window.__activeTrackedOrderObj) {
+        window.loadInlineLiveShipmentTracking(window.__activeTrackedOrderObj, true);
+      }
+    };
+
+    window.loadInlineLiveShipmentTracking = async function(order, manualRefresh = false) {
+      const card = document.getElementById('inlineLiveTrackingCard');
+      if (!card || !order) return;
+      const oid = String(order.id || order.orderId || '').trim();
+      const knownAwb = String(order.trackingNumber || order.awb || '').trim();
+      const knownCourier = String(order.courierName || order.courier || '').trim();
+      const stLower = String(order.status || '').toLowerCase();
+      const isCancelled = stLower.includes('cancel') || stLower.includes('reject');
+
+      // Show inline live tracking automatically for active shipped/in-transit/delivered orders or any order with an AWB
+      const shouldShow = Boolean(
+        knownAwb ||
+        (!isCancelled && (stLower.includes('transit') || stLower.includes('ship') || stLower.includes('dispatch') || stLower.includes('out') || stLower.includes('deliver')))
+      );
+      if (!shouldShow && !manualRefresh) {
+        card.classList.add('hidden');
+        return;
+      }
+      card.classList.remove('hidden');
+
+      const courierEl = document.getElementById('inlineTrackCourier');
+      const awbEl = document.getElementById('inlineTrackAwb');
+      const copyBtn = document.getElementById('btnCopyInlineAwb');
+      const etaEl = document.getElementById('inlineTrackEta');
+      const metaEl = document.getElementById('inlineTrackProviderMeta');
+      const timelineEl = document.getElementById('inlineTrackTimeline');
+
+      window.__inlineTrackedAwbValue = knownAwb;
+      if (courierEl) courierEl.textContent = knownCourier || 'Nutrolix Logistics';
+      if (awbEl) awbEl.textContent = knownAwb || 'Assigning AWB...';
+      if (copyBtn) copyBtn.classList.toggle('hidden', !knownAwb);
+      if (etaEl) etaEl.textContent = stLower.includes('deliver') && !stLower.includes('out') ? 'Delivered' : '3–5 Business Days';
+      if (metaEl) metaEl.textContent = 'Fetching live courier updates...';
+      if (timelineEl) {
+        timelineEl.innerHTML = '<div class="text-[11px] text-slate-400 font-semibold py-2 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-emerald-600"></i><span>Checking real-time shipment status...</span></div>';
+      }
+
+      try {
+        const host = window.NUTROLIX_API_HOST || '';
+        const res = await fetch(`${host}/api/shipment-track?id=${encodeURIComponent(oid || knownAwb)}`, { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data || !data.success) {
+          if (metaEl) metaEl.textContent = 'Live status synced with Nutrolix';
+          if (timelineEl) timelineEl.innerHTML = '';
+          return;
+        }
+        const sh = data.shipment || {};
+        const ord = data.order || {};
+        const finalAwb = String(sh.awb || ord.trackingNumber || knownAwb || '').trim();
+        const finalCourier = String(sh.courier || ord.courierName || knownCourier || 'Nutrolix Logistics').trim();
+        window.__inlineTrackedAwbValue = finalAwb;
+        if (courierEl) courierEl.textContent = finalCourier;
+        if (awbEl) awbEl.textContent = finalAwb || 'Awaiting dispatch';
+        if (copyBtn) copyBtn.classList.toggle('hidden', !finalAwb);
+        if (etaEl) etaEl.textContent = sh.expectedDelivery || (stLower.includes('deliver') && !stLower.includes('out') ? 'Delivered' : '3–5 Business Days');
+
+        const checkpoints = Array.isArray(sh.checkpoints) ? sh.checkpoints : [];
+        if (sh.liveCourierConnected && checkpoints.length > 0) {
+          if (metaEl) metaEl.textContent = 'Live real-time scans via ZipyPost Courier API';
+          if (timelineEl) {
+            timelineEl.innerHTML = checkpoints.map((cp, idx) => {
+              const dt = cp.timestamp ? new Date(cp.timestamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+              return `
+                <div class="flex items-start gap-2.5 text-xs">
+                  <div class="flex flex-col items-center shrink-0 pt-1">
+                    <span class="w-2.5 h-2.5 rounded-full ${idx === 0 ? 'bg-emerald-600 ring-4 ring-emerald-100' : 'bg-slate-300'}"></span>
+                    ${idx < checkpoints.length - 1 ? '<span class="w-0.5 h-6 bg-slate-200 mt-1"></span>' : ''}
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center justify-between gap-1">
+                      <span class="font-extrabold text-slate-900">${escapeOrderHtml(cp.status || 'Shipment Update')}</span>
+                      ${dt ? `<span class="text-[10px] font-bold text-slate-400">${escapeOrderHtml(dt)}</span>` : ''}
+                    </div>
+                    ${cp.location ? `<p class="text-[11px] font-bold text-emerald-700">${escapeOrderHtml(cp.location)}</p>` : ''}
+                    ${cp.description ? `<p class="text-[11px] text-slate-500">${escapeOrderHtml(cp.description)}</p>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('');
+          }
+        } else {
+          if (metaEl) {
+            metaEl.textContent = finalAwb
+              ? 'AWB linked — tap Live Courier Tracking for full courier route'
+              : 'Live fulfillment status synced with Nutrolix';
+          }
+          if (timelineEl) {
+            const liveTrackUrl = '/track/' + encodeURIComponent(oid || finalAwb);
+            timelineEl.innerHTML = finalAwb ? `
+              <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/80 border border-emerald-200 rounded-xl px-3 py-2.5 text-[11px]">
+                <span class="font-bold text-emerald-900"><i class="fa-solid fa-route mr-1 text-emerald-700"></i>Dispatched via ${escapeOrderHtml(finalCourier)} • AWB auto-linked</span>
+                <a href="${liveTrackUrl}" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[10px] transition">View Live Scans →</a>
+              </div>
+            ` : '';
+          }
+        }
+      } catch (_) {
+        if (metaEl) metaEl.textContent = 'Live status synced with Nutrolix';
+        if (timelineEl) timelineEl.innerHTML = '';
+      }
     };
 
     document.addEventListener('DOMContentLoaded', () => {

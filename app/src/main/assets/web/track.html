@@ -137,7 +137,7 @@
       <p id="trackErrorMsg" class="text-xs text-rose-700 max-w-md mx-auto">Please double-check your Order ID or AWB number and try again.</p>
     </div>
 
-    <!-- Live Result Container -->
+    <!-- Live Result Container (Auto-shown at top with ZERO AWB prompt when opening from My Orders or WhatsApp!) -->
     <div id="trackResultContainer" class="hidden space-y-5">
 
       <!-- Top Status & Progress Card -->
@@ -414,6 +414,18 @@
         document.getElementById('resSupportWhatsapp').setAttribute('href', supportHref);
 
         showState('result');
+
+        // Move live result card to top of <main> so customer sees real-time tracking immediately without scrolling or typing AWB
+        const mainEl = document.querySelector('main');
+        const resContainer = document.getElementById('trackResultContainer');
+        if (mainEl && resContainer && mainEl.firstElementChild !== resContainer) {
+          mainEl.insertBefore(resContainer, mainEl.firstElementChild);
+        }
+
+        // Auto-pass resolved AWB directly to the ZipyPost white-label widget so customer never has to re-enter AWB!
+        if (typeof window.loadZipyPostTracker === 'function') {
+          window.loadZipyPostTracker(false, awb || '');
+        }
       }
 
       function buildDefaultMilestones(order, stepIdx, isCancelled) {
@@ -453,12 +465,18 @@
           const res = await fetch(`${host}/api/shipment-track?id=${encodeURIComponent(clean)}`, { cache: 'no-store' });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.success) {
-            showState('error', data.error || 'We could not find an order or AWB matching "' + clean + '".');
+            showState('error', data.error || 'We could not find an order matching "' + clean + '". If this is a courier AWB, live courier tracking is loading below.');
+            if (typeof window.loadZipyPostTracker === 'function') {
+              window.loadZipyPostTracker(false, clean);
+            }
             return;
           }
           renderTrackingData(data);
         } catch (err) {
           showState('error', 'Unable to reach Nutrolix tracking server right now. Please try again in a moment.');
+          if (typeof window.loadZipyPostTracker === 'function') {
+            window.loadZipyPostTracker(false, clean);
+          }
         }
       }
 
@@ -490,7 +508,9 @@
         }
       });
 
-      function buildSandboxedZipyDoc(rawHtml) {
+      function buildSandboxedZipyDoc(rawHtml, autoAwb) {
+        const cleanAwb = String(autoAwb || '').trim().replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 64);
+        const safeAwbJson = JSON.stringify(cleanAwb);
         const helperHead = [
           '<base href="https://track.zipypost.com/">',
           '<script src="https://code.jquery.com/jquery-3.7.1.min.js" crossorigin="anonymous"><\/script>',
@@ -505,7 +525,21 @@
           '      window.parent.postMessage({type:"nutrolix-zipypost-height",height:h},"*");',
           '    }catch(e){}',
           '  }',
-          '  window.addEventListener("load",postH);',
+          '  var autoAwb=' + safeAwbJson + ';',
+          '  function tryAutoSubmitAwb(){',
+          '    if(!autoAwb)return;',
+          '    try{',
+          '      var inp=document.querySelector("input[name*=awb i],input[id*=awb i],input[placeholder*=awb i],input[placeholder*=track i],input[type=text],input[type=search]");',
+          '      if(!inp)return;',
+          '      inp.value=autoAwb;',
+          '      inp.dispatchEvent(new Event("input",{bubbles:true}));',
+          '      inp.dispatchEvent(new Event("change",{bubbles:true}));',
+          '      var btn=document.querySelector("button[type=submit],input[type=submit],button[id*=track i],button[class*=track i],.track-btn");',
+          '      if(btn){btn.click();}',
+          '      else if(inp.form){inp.form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));}',
+          '    }catch(e){}',
+          '  }',
+          '  window.addEventListener("load",function(){postH();setTimeout(tryAutoSubmitAwb,350);});',
           '  if(typeof ResizeObserver!=="undefined"&&document.body){new ResizeObserver(postH).observe(document.body);}',
           '  setInterval(postH,1200);',
           '  setTimeout(postH,200);',
@@ -540,23 +574,32 @@
         container.appendChild(box);
       }
 
-      window.loadZipyPostTracker = async function (forceRefresh) {
+      let cachedZipyWidgetHtml = '';
+      let lastLoadedZipyAwb = null;
+
+      window.loadZipyPostTracker = async function (forceRefresh, autoAwb) {
         const container = document.getElementById('tracking-data');
         if (!container) return;
+        const cleanAutoAwb = String(autoAwb || '').trim();
+        if (!forceRefresh && cachedZipyWidgetHtml && lastLoadedZipyAwb === cleanAutoAwb && activeZipyFrame) {
+          return;
+        }
         container.innerHTML = `
           <div class="p-10 text-center space-y-3">
             <div class="w-10 h-10 mx-auto rounded-full border-4 border-emerald-200 border-t-emerald-700 animate-spin"></div>
             <p class="text-sm font-extrabold text-slate-700">Loading tracking…</p>
           </div>
         `;
-        let widgetHtml = '';
+        let widgetHtml = (!forceRefresh && cachedZipyWidgetHtml) ? cachedZipyWidgetHtml : '';
         // 1. Try direct ZipyPost fetch (matches official ZipyPost embed snippet)
-        try {
-          const directRes = await fetch(ZIPYPOST_TRACK_URL, { method: 'GET', mode: 'cors', cache: forceRefresh ? 'no-store' : 'default' });
-          if (directRes.ok) {
-            widgetHtml = await directRes.text();
-          }
-        } catch (_) {}
+        if (!widgetHtml) {
+          try {
+            const directRes = await fetch(ZIPYPOST_TRACK_URL, { method: 'GET', mode: 'cors', cache: forceRefresh ? 'no-store' : 'default' });
+            if (directRes.ok) {
+              widgetHtml = await directRes.text();
+            }
+          } catch (_) {}
+        }
 
         // 2. Automatic server-side proxy fallback (for Android WebView or strict browser CORS)
         if (!widgetHtml || !widgetHtml.trim()) {
@@ -575,6 +618,8 @@
           return;
         }
 
+        cachedZipyWidgetHtml = widgetHtml;
+        lastLoadedZipyAwb = cleanAutoAwb;
         container.innerHTML = '';
         const frame = document.createElement('iframe');
         frame.id = 'zipyPostTrackerFrame';
@@ -586,13 +631,10 @@
         frame.style.height = '620px';
         frame.style.border = '0';
         frame.style.display = 'block';
-        frame.srcdoc = buildSandboxedZipyDoc(widgetHtml);
+        frame.srcdoc = buildSandboxedZipyDoc(widgetHtml, cleanAutoAwb);
         activeZipyFrame = frame;
         container.appendChild(frame);
       };
-
-      // Load ZipyPost white-label tracker immediately on page load
-      window.loadZipyPostTracker(false);
 
       // Auto-load Nutrolix order summary if /track/<id> or ?id= / ?orderId= / ?awb=
       const params = new URLSearchParams(window.location.search);
@@ -606,6 +648,8 @@
       if (initialQuery) {
         document.getElementById('trackQueryInput').value = initialQuery;
         lookupTracking(initialQuery);
+      } else {
+        window.loadZipyPostTracker(false, '');
       }
     })();
   </script>
