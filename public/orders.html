@@ -1306,16 +1306,17 @@
       const stLower = String(order.status || '').toLowerCase();
       const isCancelled = stLower.includes('cancel') || stLower.includes('reject');
 
-      // Show inline live tracking automatically for active shipped/in-transit/delivered orders or any order with an AWB
-      const shouldShow = Boolean(
-        knownAwb ||
-        (!isCancelled && (stLower.includes('transit') || stLower.includes('ship') || stLower.includes('dispatch') || stLower.includes('out') || stLower.includes('deliver')))
-      );
-      if (!shouldShow && !manualRefresh) {
+      if (isCancelled && !manualRefresh) {
         card.classList.add('hidden');
         return;
       }
-      card.classList.remove('hidden');
+
+      // Always check live tracking automatically for non-cancelled orders (works even if AWB was synced directly on ZipyPost!)
+      const shouldShowInitially = Boolean(
+        knownAwb ||
+        stLower.includes('transit') || stLower.includes('ship') || stLower.includes('dispatch') || stLower.includes('out') || stLower.includes('deliver') || manualRefresh
+      );
+      card.classList.toggle('hidden', !shouldShowInitially);
 
       const courierEl = document.getElementById('inlineTrackCourier');
       const awbEl = document.getElementById('inlineTrackAwb');
@@ -1326,12 +1327,12 @@
 
       window.__inlineTrackedAwbValue = knownAwb;
       if (courierEl) courierEl.textContent = knownCourier || 'Nutrolix Logistics';
-      if (awbEl) awbEl.textContent = knownAwb || 'Assigning AWB...';
+      if (awbEl) awbEl.textContent = knownAwb || 'Checking live AWB...';
       if (copyBtn) copyBtn.classList.toggle('hidden', !knownAwb);
       if (etaEl) etaEl.textContent = stLower.includes('deliver') && !stLower.includes('out') ? 'Delivered' : '3–5 Business Days';
-      if (metaEl) metaEl.textContent = 'Fetching live courier updates...';
-      if (timelineEl) {
-        timelineEl.innerHTML = '<div class="text-[11px] text-slate-400 font-semibold py-2 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-emerald-600"></i><span>Checking real-time shipment status...</span></div>';
+      if (metaEl) metaEl.textContent = 'Fetching real-time courier scans...';
+      if (timelineEl && shouldShowInitially) {
+        timelineEl.innerHTML = '<div class="text-[11px] text-slate-400 font-semibold py-2 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-emerald-600"></i><span>Loading live real-time shipment scans...</span></div>';
       }
 
       try {
@@ -1347,30 +1348,73 @@
         const ord = data.order || {};
         const finalAwb = String(sh.awb || ord.trackingNumber || knownAwb || '').trim();
         const finalCourier = String(sh.courier || ord.courierName || knownCourier || 'Nutrolix Logistics').trim();
+        const checkpoints = Array.isArray(sh.checkpoints) ? sh.checkpoints : [];
+        const hasLiveScans = Boolean(sh.liveCourierConnected && checkpoints.length > 0);
+
+        if (hasLiveScans || finalAwb || shouldShowInitially) {
+          card.classList.remove('hidden');
+        }
+
+        // Sync top status badge & 5-step stepper if live courier has a newer status (e.g. Out for Delivery / Delivered)
+        if (sh.liveCourierConnected && sh.currentStatus) {
+          const liveLower = String(sh.currentStatus).toLowerCase();
+          let liveStep = 0;
+          if (liveLower.includes('deliver') && !liveLower.includes('out') && !liveLower.includes('un')) liveStep = 5;
+          else if (liveLower.includes('out for delivery') || liveLower.includes('out_for_delivery') || liveLower === 'ofd') liveStep = 4;
+          else if (liveLower.includes('transit') || liveLower.includes('hub') || liveLower.includes('ship') || liveLower.includes('dispatch') || liveLower.includes('pick')) liveStep = 3;
+          if (liveStep >= 3) {
+            const badgeEl = document.getElementById('detailStatusBadge');
+            if (badgeEl) badgeEl.textContent = sh.currentStatus;
+            const barEl = document.getElementById('stepperProgressBar');
+            if (barEl) barEl.style.width = ((liveStep - 1) * 25) + '%';
+            for (let i = 1; i <= 5; i++) {
+              const node = document.getElementById(`stepNode-${i}`);
+              if (!node) continue;
+              const iconContainer = node.querySelector('div');
+              if (iconContainer) {
+                iconContainer.className = i <= liveStep
+                  ? 'w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0 shadow'
+                  : 'w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0';
+              }
+            }
+          }
+        }
+
         window.__inlineTrackedAwbValue = finalAwb;
         if (courierEl) courierEl.textContent = finalCourier;
         if (awbEl) awbEl.textContent = finalAwb || 'Awaiting dispatch';
         if (copyBtn) copyBtn.classList.toggle('hidden', !finalAwb);
-        if (etaEl) etaEl.textContent = sh.expectedDelivery || (stLower.includes('deliver') && !stLower.includes('out') ? 'Delivered' : '3–5 Business Days');
+        if (etaEl) {
+          etaEl.textContent = sh.expectedDelivery
+            ? sh.expectedDelivery
+            : (stLower.includes('deliver') && !stLower.includes('out') ? 'Delivered' : '3–5 Business Days');
+        }
 
-        const checkpoints = Array.isArray(sh.checkpoints) ? sh.checkpoints : [];
-        if (sh.liveCourierConnected && checkpoints.length > 0) {
-          if (metaEl) metaEl.textContent = 'Live real-time scans via ZipyPost Courier API';
+        if (hasLiveScans) {
+          if (metaEl) metaEl.textContent = `● Live real-time ${finalCourier} scans (${checkpoints.length} updates)`;
+          const routeBar = (sh.origin || sh.destination)
+            ? `<div class="rounded-xl bg-emerald-50/80 border border-emerald-200/80 px-3 py-2 mb-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-extrabold text-emerald-950">
+                 <span><i class="fa-solid fa-location-dot text-emerald-700 mr-1"></i>${escapeOrderHtml(sh.origin || 'Origin Hub')} ➜ ${escapeOrderHtml(sh.destination || 'Destination')}</span>
+                 ${sh.pickupDate ? `<span class="text-emerald-700 font-bold">Picked up: ${escapeOrderHtml(sh.pickupDate)}</span>` : ''}
+               </div>`
+            : '';
           if (timelineEl) {
-            timelineEl.innerHTML = checkpoints.map((cp, idx) => {
-              const dt = cp.timestamp ? new Date(cp.timestamp).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+            timelineEl.innerHTML = routeBar + checkpoints.map((cp, idx) => {
+              const dt = cp.scanDate
+                ? (cp.scanDate + (cp.scanTime ? ' • ' + cp.scanTime : ''))
+                : (cp.timestamp ? String(cp.timestamp) : '');
               return `
                 <div class="flex items-start gap-2.5 text-xs">
                   <div class="flex flex-col items-center shrink-0 pt-1">
                     <span class="w-2.5 h-2.5 rounded-full ${idx === 0 ? 'bg-emerald-600 ring-4 ring-emerald-100' : 'bg-slate-300'}"></span>
-                    ${idx < checkpoints.length - 1 ? '<span class="w-0.5 h-6 bg-slate-200 mt-1"></span>' : ''}
+                    ${idx < checkpoints.length - 1 ? '<span class="w-0.5 flex-1 min-h-[22px] bg-slate-200 mt-1"></span>' : ''}
                   </div>
-                  <div class="min-w-0 flex-1">
+                  <div class="min-w-0 flex-1 pb-2">
                     <div class="flex flex-wrap items-center justify-between gap-1">
-                      <span class="font-extrabold text-slate-900">${escapeOrderHtml(cp.status || 'Shipment Update')}</span>
-                      ${dt ? `<span class="text-[10px] font-bold text-slate-400">${escapeOrderHtml(dt)}</span>` : ''}
+                      <span class="font-extrabold ${idx === 0 ? 'text-slate-950' : 'text-slate-800'}">${escapeOrderHtml(cp.status || 'Shipment Update')}</span>
+                      ${dt ? `<span class="text-[10px] font-bold text-slate-400 whitespace-nowrap">${escapeOrderHtml(dt)}</span>` : ''}
                     </div>
-                    ${cp.location ? `<p class="text-[11px] font-bold text-emerald-700">${escapeOrderHtml(cp.location)}</p>` : ''}
+                    ${cp.location ? `<p class="text-[11px] font-bold text-emerald-700"><i class="fa-solid fa-location-dot mr-1 text-[10px]"></i>${escapeOrderHtml(cp.location)}</p>` : ''}
                     ${cp.description ? `<p class="text-[11px] text-slate-500">${escapeOrderHtml(cp.description)}</p>` : ''}
                   </div>
                 </div>
@@ -1380,15 +1424,13 @@
         } else {
           if (metaEl) {
             metaEl.textContent = finalAwb
-              ? 'AWB linked — tap Live Courier Tracking for full courier route'
+              ? `AWB ${finalAwb} linked • Waiting for first courier pickup scan`
               : 'Live fulfillment status synced with Nutrolix';
           }
           if (timelineEl) {
-            const liveTrackUrl = '/track/' + encodeURIComponent(oid || finalAwb);
             timelineEl.innerHTML = finalAwb ? `
-              <div class="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/80 border border-emerald-200 rounded-xl px-3 py-2.5 text-[11px]">
-                <span class="font-bold text-emerald-900"><i class="fa-solid fa-route mr-1 text-emerald-700"></i>Dispatched via ${escapeOrderHtml(finalCourier)} • AWB auto-linked</span>
-                <a href="${liveTrackUrl}" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[10px] transition">View Live Scans →</a>
+              <div class="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-[11px] text-slate-600 font-semibold">
+                <i class="fa-solid fa-clock text-emerald-700 mr-1.5"></i>Your shipment AWB (<span class="font-mono font-black text-slate-900">${escapeOrderHtml(finalAwb)}</span>) is assigned. Live hub-by-hub scans will appear here automatically as soon as ${escapeOrderHtml(finalCourier)} scans the parcel.
               </div>
             ` : '';
           }

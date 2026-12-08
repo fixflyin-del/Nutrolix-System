@@ -12,7 +12,7 @@
   </script>
   <!-- End Google Tag Manager -->
   <title>Track Your Order – Nutrolix | Live Shipment Tracking</title>
-  <meta name="description" content="Track your Nutrolix Wellness order and live courier shipment status using your Order ID or AWB tracking number.">
+  <meta name="description" content="Track your Nutrolix Wellness order and real-time courier shipment scans using your Order ID or AWB tracking number.">
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon-64x64.png">
@@ -53,7 +53,7 @@
         <img src="/assets/nutrolix-logo.png" alt="Nutrolix Logo" class="h-9 sm:h-10 w-auto object-contain" onerror="this.style.display='none'">
         <div class="hidden sm:block leading-tight">
           <div class="text-xs font-black text-nutro-forest tracking-tight">NUTROLIX TRACK</div>
-          <div class="text-[10px] font-semibold text-slate-400">Official Live Shipment Portal</div>
+          <div class="text-[10px] font-semibold text-slate-400">Live Real-Time Shipment Portal</div>
         </div>
       </a>
       <div class="flex items-center gap-2">
@@ -64,68 +64,13 @@
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 w-full max-w-4xl mx-auto px-4 py-6 sm:py-10 space-y-6">
-
-    <!-- Live ZipyPost White-Label Shipment Tracking Portal -->
-    <section class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-      <div class="px-5 py-4 sm:px-6 bg-nutro-forest text-white flex flex-wrap items-center justify-between gap-3" style="background: linear-gradient(135deg, #0F3E2E 0%, #064E3B 65%, #065F46 100%);">
-        <div>
-          <div class="inline-flex items-center gap-1.5 bg-white/10 border border-white/15 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold text-emerald-200 mb-1.5">
-            <i class="fa-solid fa-truck-fast"></i>
-            <span>Live Courier Shipment Tracking</span>
-          </div>
-          <h1 class="text-xl sm:text-2xl font-black tracking-tight">Track Your Nutrolix Shipment</h1>
-          <p class="text-[11px] sm:text-xs text-emerald-100/85 mt-0.5">Enter your AWB / Tracking Number or Order ID below for real-time courier updates across India.</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="window.loadZipyPostTracker(true)" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold border border-white/20 transition cursor-pointer flex items-center gap-1.5">
-            <i class="fa-solid fa-rotate text-[10px]"></i>
-            <span>Refresh</span>
-          </button>
-          <a href="https://track.zipypost.com/track/2327" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black transition flex items-center gap-1.5">
-            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
-            <span>Full View</span>
-          </a>
-        </div>
-      </div>
-
-      <!-- ZipyPost White-Label Embed Container -->
-      <div id="tracking-data" class="w-full min-h-[460px] bg-white relative">
-        <div id="zipyLoadingPlaceholder" class="p-10 text-center space-y-3">
-          <div class="w-10 h-10 mx-auto rounded-full border-4 border-emerald-200 border-t-emerald-700 animate-spin"></div>
-          <p class="text-sm font-extrabold text-slate-700">Loading tracking…</p>
-          <p class="text-xs text-slate-400">Connecting to Nutrolix live courier tracking portal</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Nutrolix Direct Order Summary Lookup (For Order Items, Address & AWB Copy) -->
-    <section class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
-            <i class="fa-solid fa-receipt text-emerald-700"></i>
-            <span>Check Nutrolix Order Details &amp; AWB</span>
-          </h2>
-          <p class="text-[11px] text-slate-500 mt-0.5">Don't have your AWB number handy? Enter your Nutrolix Order ID to view items, invoice total &amp; AWB number.</p>
-        </div>
-      </div>
-      <form id="trackSearchForm" class="flex flex-col sm:flex-row gap-2.5">
-        <div class="relative flex-1">
-          <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
-          <input id="trackQueryInput" type="text" required autocomplete="off" placeholder="Enter Nutrolix Order ID (e.g. NUT-12345) or AWB Number" class="w-full pl-11 pr-4 py-3 rounded-2xl bg-slate-50 border border-slate-300 text-slate-900 text-sm font-bold placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500">
-        </div>
-        <button type="submit" id="trackSubmitBtn" class="px-5 py-3 rounded-2xl bg-nutro-forest hover:bg-emerald-900 text-white font-black text-xs sm:text-sm shadow transition active:scale-95 flex items-center justify-center gap-2 shrink-0 cursor-pointer">
-          <i class="fa-solid fa-location-crosshairs"></i>
-          <span>Find Order Details</span>
-        </button>
-      </form>
-    </section>
+  <main class="flex-1 w-full max-w-4xl mx-auto px-4 py-6 sm:py-9 space-y-5">
 
     <!-- Loading State -->
-    <div id="trackLoadingBox" class="hidden bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-xs space-y-3">
+    <div id="trackLoadingBox" class="hidden bg-white rounded-3xl border border-slate-200 p-10 text-center shadow-xs space-y-3">
       <div class="w-10 h-10 mx-auto rounded-full border-4 border-emerald-200 border-t-emerald-700 animate-spin"></div>
-      <p class="text-sm font-extrabold text-slate-700">Fetching live shipment details...</p>
+      <p class="text-sm font-extrabold text-slate-800">Fetching live real-time courier tracking...</p>
+      <p class="text-xs text-slate-400">Connecting directly to live courier scan updates</p>
     </div>
 
     <!-- Error / Not Found State -->
@@ -137,75 +82,113 @@
       <p id="trackErrorMsg" class="text-xs text-rose-700 max-w-md mx-auto">Please double-check your Order ID or AWB number and try again.</p>
     </div>
 
-    <!-- Live Result Container (Auto-shown at top with ZERO AWB prompt when opening from My Orders or WhatsApp!) -->
+    <!-- Clean Native Real-Time Shipment Tracking Result (Shown automatically with ZERO AWB input when tracking an order!) -->
     <div id="trackResultContainer" class="hidden space-y-5">
 
-      <!-- Top Status & Progress Card -->
-      <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-5">
-        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+      <!-- Top Live Status, Route & 5-Step Progress Card -->
+      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+        <!-- Branded Top Accent Bar -->
+        <div class="px-5 py-4 sm:px-6 text-white flex flex-wrap items-center justify-between gap-3" style="background: linear-gradient(135deg, #0F3E2E 0%, #064E3B 65%, #065F46 100%);">
           <div>
-            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Order Reference</div>
-            <div class="flex flex-wrap items-center gap-2 mt-0.5">
-              <span id="resOrderId" class="text-lg sm:text-xl font-black text-slate-900 font-mono">#—</span>
-              <span id="resStatusBadge" class="text-xs font-black px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Confirmed</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-200/90">Order / Tracking Ref</span>
+              <span id="resLiveDotPill" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-[10px] font-black text-emerald-100">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse"></span>
+                <span>LIVE COURIER</span>
+              </span>
             </div>
-            <p id="resOrderDate" class="text-xs text-slate-500 mt-1"></p>
+            <div class="flex flex-wrap items-center gap-2.5 mt-1">
+              <span id="resOrderId" class="text-lg sm:text-xl font-black font-mono tracking-tight">#—</span>
+              <span id="resStatusBadge" class="text-xs font-black px-3 py-1 rounded-full bg-white text-emerald-900 shadow-xs">Confirmed</span>
+            </div>
+            <p id="resOrderDate" class="text-[11px] text-emerald-100/80 mt-1"></p>
           </div>
-          <div class="text-left sm:text-right">
-            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Delivery Destination</div>
-            <p id="resDestination" class="text-xs sm:text-sm font-extrabold text-slate-800 mt-0.5">—</p>
-            <p id="resCustomer" class="text-[11px] text-slate-500 mt-0.5"></p>
+          <div class="flex items-center gap-2">
+            <button type="button" id="btnRefreshLiveStatus" onclick="window.refreshCurrentTracking()" class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer">
+              <i class="fa-solid fa-rotate text-[11px]"></i>
+              <span>Refresh Live</span>
+            </button>
           </div>
         </div>
 
-        <!-- Cancelled Notice Banner -->
-        <div id="resCancelledBanner" class="hidden rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3">
-          <i class="fa-solid fa-circle-xmark text-rose-600 text-lg mt-0.5"></i>
-          <div>
-            <p class="text-sm font-black text-rose-900">This order was cancelled</p>
-            <p id="resCancelReason" class="text-xs text-rose-700 mt-0.5"></p>
-          </div>
-        </div>
-
-        <!-- 5-Step Progress Stepper -->
-        <div id="resProgressStepper" class="grid grid-cols-5 gap-1.5 sm:gap-3 pt-1"></div>
-
-        <!-- Courier & AWB Bar -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 rounded-2xl p-4 border border-slate-200/80">
-          <div>
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Courier Partner</div>
-            <div id="resCourierName" class="text-xs sm:text-sm font-black text-slate-900 mt-0.5">Nutrolix Logistics</div>
-          </div>
-          <div>
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">AWB / Tracking No.</div>
-            <div class="flex items-center gap-2 mt-0.5">
-              <span id="resAwbNumber" class="text-xs sm:text-sm font-black font-mono text-emerald-800">Awaiting dispatch</span>
-              <button id="btnCopyAwb" type="button" onclick="window.copyTrackedAwb()" class="hidden text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100">
-                <i class="fa-regular fa-copy mr-1"></i>Copy
-              </button>
+        <div class="p-5 sm:p-6 space-y-5">
+          <!-- Cancelled / RTO Notice Banner -->
+          <div id="resCancelledBanner" class="hidden rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3">
+            <i class="fa-solid fa-circle-xmark text-rose-600 text-lg mt-0.5"></i>
+            <div>
+              <p id="resCancelTitle" class="text-sm font-black text-rose-900">This order was cancelled</p>
+              <p id="resCancelReason" class="text-xs text-rose-700 mt-0.5"></p>
             </div>
           </div>
-          <div>
-            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Estimated Delivery</div>
-            <div id="resEta" class="text-xs sm:text-sm font-black text-slate-900 mt-0.5">3–5 Business Days</div>
+
+          <!-- 5-Step Progress Stepper -->
+          <div id="resProgressStepper" class="grid grid-cols-5 gap-1.5 sm:gap-3 pt-1"></div>
+
+          <!-- Live Origin -> Destination Route Strip (Shown when courier reports route) -->
+          <div id="resRouteStrip" class="hidden rounded-2xl bg-emerald-50/70 border border-emerald-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 font-black text-emerald-950">
+              <i class="fa-solid fa-location-dot text-emerald-700"></i>
+              <span id="resOriginCity">—</span>
+              <i class="fa-solid fa-arrow-right-long text-emerald-500"></i>
+              <span id="resDestCity">—</span>
+            </div>
+            <div id="resPickupMeta" class="text-[11px] font-bold text-emerald-800"></div>
+          </div>
+
+          <!-- Courier, AWB & Expected Delivery Strip -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 rounded-2xl p-4 border border-slate-200/80">
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Courier Partner</div>
+              <div id="resCourierName" class="text-xs sm:text-sm font-black text-slate-900 mt-0.5">Nutrolix Logistics</div>
+            </div>
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">AWB / Tracking No.</div>
+              <div class="flex items-center gap-2 mt-0.5">
+                <span id="resAwbNumber" class="text-xs sm:text-sm font-black font-mono text-emerald-800">Awaiting dispatch</span>
+                <button id="btnCopyAwb" type="button" onclick="window.copyTrackedAwb()" class="hidden text-[10px] font-extrabold px-2 py-0.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer">
+                  <i class="fa-regular fa-copy mr-1"></i>Copy
+                </button>
+              </div>
+            </div>
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Estimated Delivery</div>
+              <div id="resEta" class="text-xs sm:text-sm font-black text-slate-900 mt-0.5">3–5 Business Days</div>
+            </div>
+          </div>
+
+          <!-- Destination & Customer Strip -->
+          <div id="resCustomerRow" class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-1 border-t border-slate-100">
+            <span><i class="fa-solid fa-map-pin text-emerald-700 mr-1.5"></i>Destination: <strong id="resDestination" class="text-slate-800">Pan-India Delivery</strong></span>
+            <span id="resCustomer" class="font-semibold text-slate-600"></span>
           </div>
         </div>
       </div>
 
-      <!-- Live Scan History / Shipment Timeline -->
+      <!-- Real-Time Hub-by-Hub Courier Scan History -->
       <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <h2 class="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
             <i class="fa-solid fa-route text-emerald-700"></i>
-            <span>Shipment Activity &amp; Live Scans</span>
+            <span>Live Shipment Journey &amp; Courier Scans</span>
           </h2>
           <span id="resProviderBadge" class="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">Live Status</span>
         </div>
         <div id="resTimelineList" class="space-y-4"></div>
       </div>
 
+      <!-- RTO Timeline Card (Only shown if shipment is Returning to Origin) -->
+      <div id="resRtoCard" class="hidden bg-amber-50/70 rounded-3xl border border-amber-200 p-5 sm:p-6 shadow-xs space-y-4">
+        <div class="flex items-center justify-between gap-2 pb-2 border-b border-amber-200/80">
+          <h2 class="text-sm font-black text-amber-950 flex items-center gap-2">
+            <i class="fa-solid fa-rotate-left text-amber-700"></i>
+            <span>Return to Origin (RTO) Scans</span>
+          </h2>
+        </div>
+        <div id="resRtoTimelineList" class="space-y-3"></div>
+      </div>
+
       <!-- Order Summary Card -->
-      <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+      <div id="resItemsCard" class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3">
           <h2 class="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
             <i class="fa-solid fa-bag-shopping text-emerald-700"></i>
@@ -232,6 +215,31 @@
       </div>
     </div>
 
+    <!-- Clean Search Card (Primary when opening /track directly; cleanly sits below when an order is already loaded) -->
+    <section id="trackHeroSearchSection" class="relative overflow-hidden rounded-3xl bg-nutro-forest text-white p-5 sm:p-8 shadow-lg" style="background: linear-gradient(135deg, #0F3E2E 0%, #064E3B 60%, #065F46 100%);">
+      <div class="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-emerald-400/10 pointer-events-none"></div>
+      <div class="relative space-y-4">
+        <div class="inline-flex items-center gap-2 bg-white/10 border border-white/15 px-3 py-1 rounded-full text-[11px] font-extrabold text-emerald-200">
+          <i class="fa-solid fa-truck-fast"></i>
+          <span>Nutrolix Real-Time Shipment Tracking</span>
+        </div>
+        <div>
+          <h1 id="trackSearchTitle" class="text-2xl sm:text-3xl font-black tracking-tight">Track Your Nutrolix Order</h1>
+          <p id="trackSearchSubtitle" class="text-xs sm:text-sm text-emerald-100/85 mt-1">Enter your Nutrolix Order ID or Courier AWB Number for real-time Delhivery, Blue Dart &amp; Pan-India shipment updates.</p>
+        </div>
+        <form id="trackSearchForm" class="flex flex-col sm:flex-row gap-2.5 pt-1">
+          <div class="relative flex-1">
+            <i class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+            <input id="trackQueryInput" type="text" required autocomplete="off" placeholder="Enter Order ID (e.g. NUT-12345) or AWB Number" class="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white text-slate-900 text-sm font-bold placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-400 shadow-inner">
+          </div>
+          <button type="submit" id="trackSubmitBtn" class="px-6 py-3.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow-lg transition active:scale-95 flex items-center justify-center gap-2 shrink-0 cursor-pointer">
+            <i class="fa-solid fa-location-crosshairs"></i>
+            <span>Track Live</span>
+          </button>
+        </form>
+      </div>
+    </section>
+
   </main>
 
   <!-- Branded Footer -->
@@ -250,13 +258,14 @@
     (function () {
       const STEP_DEFS = [
         { key: 'confirmed', label: 'Confirmed', icon: 'fa-circle-check' },
-        { key: 'preparing', label: 'Preparing', icon: 'fa-box-open' },
+        { key: 'preparing', label: 'Picked Up', icon: 'fa-box-open' },
         { key: 'in_transit', label: 'In Transit', icon: 'fa-truck-fast' },
         { key: 'out_for_delivery', label: 'Out for Delivery', icon: 'fa-motorcycle' },
         { key: 'delivered', label: 'Delivered', icon: 'fa-house-circle-check' }
       ];
 
       let lastTrackedAwb = '';
+      let lastTrackedQuery = '';
 
       function esc(str) {
         return String(str == null ? '' : str)
@@ -269,18 +278,33 @@
       function statusToStepIndex(statusStr) {
         const s = String(statusStr || '').toLowerCase();
         if (s.includes('cancel') || s.includes('reject')) return -1;
-        if (s.includes('deliver') && !s.includes('out for delivery') && !s.includes('out_for_delivery')) return 4;
+        if (s.includes('rto') || s.includes('return')) return 9;
+        if (s.includes('deliver') && !s.includes('out') && !s.includes('un')) return 4;
         if (s.includes('out for delivery') || s.includes('out_for_delivery') || s === 'ofd') return 3;
-        if (s.includes('transit') || s.includes('ship') || s.includes('dispatch') || s.includes('pack') || s.includes('ready')) return 2;
-        if (s.includes('prepar') || s.includes('prep') || s.includes('process') || s.includes('cook')) return 1;
+        if (s.includes('transit') || s.includes('ship') || s.includes('hub') || s.includes('reach') || s.includes('scan') || s.includes('forward')) return 2;
+        if (s.includes('pick') || s.includes('manifest') || s.includes('dispatch') || s.includes('prepar') || s.includes('prep') || s.includes('process') || s.includes('pack') || s.includes('ready')) return 1;
         return 0;
       }
 
       function formatDateTime(val) {
         if (!val) return '';
-        const d = new Date(val);
-        if (Number.isNaN(d.getTime())) return String(val);
-        return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        const raw = String(val).trim();
+        // If already human-formatted like "2026-12-08 14:22:00" or "08 Dec 2026 02:22 PM", try Date parse safely
+        const d = new Date(raw);
+        if (!Number.isNaN(d.getTime()) && /\d{4}/.test(raw)) {
+          return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        }
+        return raw;
+      }
+
+      function formatDateShort(val) {
+        if (!val) return '';
+        const raw = String(val).trim();
+        const d = new Date(raw);
+        if (!Number.isNaN(d.getTime()) && /\d{4}/.test(raw)) {
+          return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        }
+        return raw;
       }
 
       window.copyTrackedAwb = function () {
@@ -297,6 +321,10 @@
         }
       };
 
+      window.refreshCurrentTracking = function () {
+        if (lastTrackedQuery) lookupTracking(lastTrackedQuery);
+      };
+
       function showState(mode, errorMsg) {
         document.getElementById('trackLoadingBox').classList.toggle('hidden', mode !== 'loading');
         document.getElementById('trackErrorBox').classList.toggle('hidden', mode !== 'error');
@@ -304,128 +332,42 @@
         if (mode === 'error' && errorMsg) {
           document.getElementById('trackErrorMsg').textContent = errorMsg;
         }
+        const searchTitle = document.getElementById('trackSearchTitle');
+        const searchSub = document.getElementById('trackSearchSubtitle');
+        if (mode === 'result') {
+          if (searchTitle) searchTitle.textContent = 'Track Another Nutrolix Shipment';
+          if (searchSub) searchSub.textContent = 'Check another Order ID or AWB number anytime.';
+        } else {
+          if (searchTitle) searchTitle.textContent = 'Track Your Nutrolix Order';
+          if (searchSub) searchSub.textContent = 'Enter your Nutrolix Order ID or Courier AWB Number for real-time Delhivery, Blue Dart & Pan-India shipment updates.';
+        }
       }
 
-      function renderTrackingData(payload) {
-        const order = payload.order || {};
-        const shipment = payload.shipment || {};
-        const effectiveStatus = shipment.currentStatus || order.status || 'Confirmed';
-        const stepIdx = statusToStepIndex(effectiveStatus);
-        const isCancelled = stepIdx === -1;
-
-        document.getElementById('resOrderId').textContent = '#' + (order.orderId || order.id || '—');
-        const badge = document.getElementById('resStatusBadge');
-        badge.textContent = effectiveStatus;
-        badge.className = isCancelled
-          ? 'text-xs font-black px-3 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200'
-          : (stepIdx === 4
-              ? 'text-xs font-black px-3 py-1 rounded-full bg-emerald-600 text-white'
-              : 'text-xs font-black px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200');
-
-        const placedTxt = formatDateTime(order.createdAt || order.timestamp);
-        document.getElementById('resOrderDate').textContent = placedTxt ? ('Ordered on ' + placedTxt) : '';
-
-        const addr = order.deliveryAddress || {};
-        const destParts = [addr.city, addr.state, addr.pincode].filter(Boolean);
-        document.getElementById('resDestination').textContent = destParts.length ? destParts.join(', ') : 'Pan-India Delivery';
-        const cust = order.customer || {};
-        document.getElementById('resCustomer').textContent = [cust.name, cust.phone].filter(Boolean).join(' • ');
-
-        const cancelBanner = document.getElementById('resCancelledBanner');
-        cancelBanner.classList.toggle('hidden', !isCancelled);
-        if (isCancelled) {
-          document.getElementById('resCancelReason').textContent = order.cancelReason || 'Order cancelled. For refund assistance, contact Nutrolix Support.';
-        }
-
-        const stepperEl = document.getElementById('resProgressStepper');
-        stepperEl.classList.toggle('hidden', isCancelled);
-        if (!isCancelled) {
-          stepperEl.innerHTML = STEP_DEFS.map((st, idx) => {
-            const done = idx <= stepIdx;
-            const current = idx === stepIdx;
-            return `
-              <div class="flex flex-col items-center text-center gap-1.5">
-                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center text-sm transition ${
-                  done
-                    ? (current ? 'bg-emerald-700 text-white shadow-md ring-4 ring-emerald-100' : 'bg-emerald-100 text-emerald-800')
-                    : 'bg-slate-100 text-slate-400'
-                }">
-                  <i class="fa-solid ${st.icon}"></i>
+      function renderTimelineHtml(list, isRto) {
+        return list.map((cp, idx) => {
+          const dotCls = isRto
+            ? (idx === 0 ? 'bg-amber-600 ring-4 ring-amber-100' : 'bg-amber-300')
+            : (idx === 0 ? 'bg-emerald-600 ring-4 ring-emerald-100' : 'bg-slate-300');
+          const whenStr = cp.scanDate
+            ? (formatDateShort(cp.scanDate) + (cp.scanTime ? ' • ' + cp.scanTime : ''))
+            : formatDateTime(cp.timestamp);
+          return `
+            <div class="flex items-start gap-3">
+              <div class="flex flex-col items-center shrink-0 pt-1">
+                <div class="w-3 h-3 rounded-full ${dotCls}"></div>
+                ${idx < list.length - 1 ? '<div class="w-0.5 flex-1 min-h-[28px] bg-slate-200 mt-1"></div>' : ''}
+              </div>
+              <div class="min-w-0 flex-1 pb-2">
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <p class="text-xs sm:text-sm font-extrabold ${idx === 0 ? 'text-slate-950' : 'text-slate-800'}">${esc(cp.status)}</p>
+                  ${whenStr ? `<span class="text-[10px] font-bold text-slate-400 whitespace-nowrap">${esc(whenStr)}</span>` : ''}
                 </div>
-                <span class="text-[10px] sm:text-xs font-extrabold leading-tight ${done ? 'text-slate-900' : 'text-slate-400'}">${st.label}</span>
+                ${cp.location ? `<p class="text-[11px] font-bold text-emerald-700 mt-0.5"><i class="fa-solid fa-location-dot mr-1"></i>${esc(cp.location)}</p>` : ''}
+                ${cp.description ? `<p class="text-xs text-slate-500 mt-0.5">${esc(cp.description)}</p>` : ''}
               </div>
-            `;
-          }).join('');
-        }
-
-        const courier = shipment.courier || order.courierName || 'Nutrolix Logistics';
-        const awb = shipment.awb || order.trackingNumber || '';
-        lastTrackedAwb = awb;
-        document.getElementById('resCourierName').textContent = courier;
-        document.getElementById('resAwbNumber').textContent = awb || 'Will appear once dispatched';
-        document.getElementById('btnCopyAwb').classList.toggle('hidden', !awb);
-        document.getElementById('resEta').textContent = shipment.expectedDelivery || (stepIdx === 4 ? 'Delivered' : '3–5 Business Days');
-
-        const providerBadge = document.getElementById('resProviderBadge');
-        providerBadge.textContent = shipment.liveCourierConnected ? 'Live Courier Scans' : 'Nutrolix Live Updates';
-
-        const timelineEl = document.getElementById('resTimelineList');
-        const checkpoints = Array.isArray(shipment.checkpoints) && shipment.checkpoints.length > 0
-          ? shipment.checkpoints
-          : buildDefaultMilestones(order, stepIdx, isCancelled);
-
-        timelineEl.innerHTML = checkpoints.map((cp, idx) => `
-          <div class="flex items-start gap-3">
-            <div class="flex flex-col items-center shrink-0 pt-1">
-              <div class="w-3 h-3 rounded-full ${idx === 0 ? 'bg-emerald-600 ring-4 ring-emerald-100' : 'bg-slate-300'}"></div>
-              ${idx < checkpoints.length - 1 ? '<div class="w-0.5 h-8 bg-slate-200 mt-1"></div>' : ''}
             </div>
-            <div class="min-w-0 flex-1 pb-1">
-              <div class="flex flex-wrap items-center justify-between gap-1">
-                <p class="text-xs sm:text-sm font-extrabold text-slate-900">${esc(cp.status)}</p>
-                ${cp.timestamp ? `<span class="text-[10px] font-bold text-slate-400">${esc(formatDateTime(cp.timestamp))}</span>` : ''}
-              </div>
-              ${cp.location ? `<p class="text-[11px] font-bold text-emerald-700 mt-0.5"><i class="fa-solid fa-location-dot mr-1"></i>${esc(cp.location)}</p>` : ''}
-              ${cp.description ? `<p class="text-xs text-slate-500 mt-0.5">${esc(cp.description)}</p>` : ''}
-            </div>
-          </div>
-        `).join('');
-
-        document.getElementById('resPaymentBadge').textContent = order.paymentMethod || 'Online';
-        document.getElementById('resGrandTotal').textContent = '₹' + Math.round(Number(order.grandTotal || 0)).toLocaleString('en-IN');
-
-        const items = Array.isArray(order.items) ? order.items : [];
-        document.getElementById('resItemsList').innerHTML = items.length > 0
-          ? items.map((it) => `
-              <div class="py-3 flex items-center justify-between gap-3">
-                <div class="flex items-center gap-3 min-w-0">
-                  ${it.image ? `<img src="${esc(it.image)}" alt="${esc(it.title)}" class="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0">` : '<div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0"><i class="fa-solid fa-leaf"></i></div>'}
-                  <div class="min-w-0">
-                    <p class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">${esc(it.title)}</p>
-                    <p class="text-[11px] text-slate-500 font-semibold">${it.variant ? esc(it.variant) + ' • ' : ''}Qty: ${Number(it.quantity || 1)}</p>
-                  </div>
-                </div>
-                <span class="text-xs sm:text-sm font-black text-slate-900 shrink-0">₹${Math.round(Number(it.price || 0) * Number(it.quantity || 1)).toLocaleString('en-IN')}</span>
-              </div>
-            `).join('')
-          : '<p class="text-xs text-slate-400 py-3">Order items verified.</p>';
-
-        const supportHref = 'https://wa.me/919076254354?text=' + encodeURIComponent(`Hi Nutrolix Support, I need tracking help for Order #${order.orderId || order.id}${awb ? ' (AWB: ' + awb + ')' : ''}`);
-        document.getElementById('resSupportWhatsapp').setAttribute('href', supportHref);
-
-        showState('result');
-
-        // Move live result card to top of <main> so customer sees real-time tracking immediately without scrolling or typing AWB
-        const mainEl = document.querySelector('main');
-        const resContainer = document.getElementById('trackResultContainer');
-        if (mainEl && resContainer && mainEl.firstElementChild !== resContainer) {
-          mainEl.insertBefore(resContainer, mainEl.firstElementChild);
-        }
-
-        // Auto-pass resolved AWB directly to the ZipyPost white-label widget so customer never has to re-enter AWB!
-        if (typeof window.loadZipyPostTracker === 'function') {
-          window.loadZipyPostTracker(false, awb || '');
-        }
+          `;
+        }).join('');
       }
 
       function buildDefaultMilestones(order, stepIdx, isCancelled) {
@@ -456,27 +398,157 @@
         return events;
       }
 
+      function renderTrackingData(payload) {
+        const order = payload.order || {};
+        const shipment = payload.shipment || {};
+        const liveConnected = Boolean(shipment.liveCourierConnected);
+        const effectiveStatus = shipment.currentStatus || order.status || 'Confirmed';
+        const stepIdx = statusToStepIndex(effectiveStatus);
+        const isCancelled = stepIdx === -1;
+        const isRto = stepIdx === 9;
+
+        document.getElementById('resOrderId').textContent = '#' + (order.orderId || order.id || '—');
+        document.getElementById('resLiveDotPill').classList.toggle('hidden', !liveConnected);
+
+        const badge = document.getElementById('resStatusBadge');
+        badge.textContent = effectiveStatus;
+        badge.className = (isCancelled || isRto)
+          ? 'text-xs font-black px-3 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200'
+          : (stepIdx === 4
+              ? 'text-xs font-black px-3 py-1 rounded-full bg-emerald-400 text-emerald-950 shadow-xs'
+              : 'text-xs font-black px-3 py-1 rounded-full bg-white text-emerald-900 shadow-xs');
+
+        const placedTxt = formatDateTime(order.createdAt || order.timestamp);
+        document.getElementById('resOrderDate').textContent = placedTxt ? ('Ordered on ' + placedTxt) : '';
+
+        const addr = order.deliveryAddress || {};
+        const destParts = [addr.city || shipment.destination, addr.state, addr.pincode].filter(Boolean);
+        document.getElementById('resDestination').textContent = destParts.length ? destParts.join(', ') : 'Pan-India Delivery';
+        const cust = order.customer || {};
+        document.getElementById('resCustomer').textContent = [cust.name, cust.phone].filter(Boolean).join(' • ');
+
+        const cancelBanner = document.getElementById('resCancelledBanner');
+        cancelBanner.classList.toggle('hidden', !isCancelled && !isRto);
+        if (isCancelled) {
+          document.getElementById('resCancelTitle').textContent = 'This order was cancelled';
+          document.getElementById('resCancelReason').textContent = order.cancelReason || 'Order cancelled. For refund assistance, contact Nutrolix Support.';
+        } else if (isRto) {
+          document.getElementById('resCancelTitle').textContent = 'Shipment Returning to Origin (RTO)';
+          document.getElementById('resCancelReason').textContent = 'Courier marked this shipment as Return to Origin. Contact Nutrolix Support on WhatsApp for quick help.';
+        }
+
+        const stepperEl = document.getElementById('resProgressStepper');
+        stepperEl.classList.toggle('hidden', isCancelled);
+        if (!isCancelled) {
+          const activeStage = isRto ? 2 : stepIdx;
+          stepperEl.innerHTML = STEP_DEFS.map((st, idx) => {
+            const done = idx <= activeStage;
+            const current = idx === activeStage;
+            const label = (isRto && idx === 4) ? 'Returning' : st.label;
+            return `
+              <div class="flex flex-col items-center text-center gap-1.5">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center text-sm transition ${
+                  done
+                    ? (current
+                        ? (isRto ? 'bg-amber-600 text-white shadow-md ring-4 ring-amber-100' : 'bg-emerald-700 text-white shadow-md ring-4 ring-emerald-100')
+                        : 'bg-emerald-100 text-emerald-800')
+                    : 'bg-slate-100 text-slate-400'
+                }">
+                  <i class="fa-solid ${st.icon}"></i>
+                </div>
+                <span class="text-[10px] sm:text-xs font-extrabold leading-tight ${done ? 'text-slate-900' : 'text-slate-400'}">${label}</span>
+              </div>
+            `;
+          }).join('');
+        }
+
+        // Origin -> Destination live route bar
+        const routeStrip = document.getElementById('resRouteStrip');
+        const hasRoute = Boolean(shipment.origin || shipment.destination);
+        routeStrip.classList.toggle('hidden', !hasRoute);
+        if (hasRoute) {
+          document.getElementById('resOriginCity').textContent = shipment.origin || 'Nutrolix Hub';
+          document.getElementById('resDestCity').textContent = shipment.destination || (addr.city || 'Destination');
+          document.getElementById('resPickupMeta').textContent = shipment.pickupDate ? ('Picked up: ' + formatDateShort(shipment.pickupDate)) : '';
+        }
+
+        const courier = shipment.courier || order.courierName || 'Nutrolix Logistics';
+        const awb = shipment.awb || order.trackingNumber || '';
+        lastTrackedAwb = awb;
+        document.getElementById('resCourierName').textContent = courier;
+        document.getElementById('resAwbNumber').textContent = awb || 'Will appear once dispatched';
+        document.getElementById('btnCopyAwb').classList.toggle('hidden', !awb);
+        document.getElementById('resEta').textContent = shipment.expectedDelivery
+          ? formatDateShort(shipment.expectedDelivery)
+          : (stepIdx === 4 ? 'Delivered' : '3–5 Business Days');
+
+        const providerBadge = document.getElementById('resProviderBadge');
+        if (liveConnected && Array.isArray(shipment.checkpoints) && shipment.checkpoints.length > 0) {
+          providerBadge.textContent = `● Live ${courier} Scans (${shipment.checkpoints.length})`;
+          providerBadge.className = 'text-[10px] font-black px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300';
+        } else {
+          providerBadge.textContent = 'Nutrolix Live Updates';
+          providerBadge.className = 'text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200';
+        }
+
+        const checkpoints = Array.isArray(shipment.checkpoints) && shipment.checkpoints.length > 0
+          ? shipment.checkpoints
+          : buildDefaultMilestones(order, stepIdx, isCancelled);
+        document.getElementById('resTimelineList').innerHTML = renderTimelineHtml(checkpoints, false);
+
+        // Optional RTO scan card
+        const rtoList = Array.isArray(shipment.rtoCheckpoints) ? shipment.rtoCheckpoints : [];
+        const rtoCard = document.getElementById('resRtoCard');
+        rtoCard.classList.toggle('hidden', rtoList.length === 0);
+        if (rtoList.length > 0) {
+          document.getElementById('resRtoTimelineList').innerHTML = renderTimelineHtml(rtoList, true);
+        }
+
+        // Order items card (hide cleanly if direct AWB lookup returned no item breakdown)
+        const items = Array.isArray(order.items) ? order.items : [];
+        const itemsCard = document.getElementById('resItemsCard');
+        itemsCard.classList.toggle('hidden', Boolean(payload.directAwbLookup && items.length === 0));
+        document.getElementById('resPaymentBadge').textContent = order.paymentMethod || 'Online';
+        document.getElementById('resGrandTotal').textContent = Number(order.grandTotal || 0) > 0
+          ? ('₹' + Math.round(Number(order.grandTotal)).toLocaleString('en-IN'))
+          : '';
+        document.getElementById('resItemsList').innerHTML = items.length > 0
+          ? items.map((it) => `
+              <div class="py-3 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  ${it.image ? `<img src="${esc(it.image)}" alt="${esc(it.title)}" class="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0">` : '<div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0"><i class="fa-solid fa-leaf"></i></div>'}
+                  <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">${esc(it.title)}</p>
+                    <p class="text-[11px] text-slate-500 font-semibold">${it.variant ? esc(it.variant) + ' • ' : ''}Qty: ${Number(it.quantity || 1)}</p>
+                  </div>
+                </div>
+                <span class="text-xs sm:text-sm font-black text-slate-900 shrink-0">${Number(it.price || 0) > 0 ? ('₹' + Math.round(Number(it.price) * Number(it.quantity || 1)).toLocaleString('en-IN')) : ''}</span>
+              </div>
+            `).join('')
+          : '<p class="text-xs text-slate-400 py-3">Order items verified.</p>';
+
+        const supportHref = 'https://wa.me/919076254354?text=' + encodeURIComponent(`Hi Nutrolix Support, I need tracking help for Order #${order.orderId || order.id}${awb ? ' (AWB: ' + awb + ')' : ''}`);
+        document.getElementById('resSupportWhatsapp').setAttribute('href', supportHref);
+
+        showState('result');
+      }
+
       async function lookupTracking(query) {
         const clean = String(query || '').trim();
         if (!clean) return;
+        lastTrackedQuery = clean;
         showState('loading');
         try {
           const host = window.NUTROLIX_API_HOST || '';
           const res = await fetch(`${host}/api/shipment-track?id=${encodeURIComponent(clean)}`, { cache: 'no-store' });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.success) {
-            showState('error', data.error || 'We could not find an order matching "' + clean + '". If this is a courier AWB, live courier tracking is loading below.');
-            if (typeof window.loadZipyPostTracker === 'function') {
-              window.loadZipyPostTracker(false, clean);
-            }
+            showState('error', data.error || 'We could not find an order or AWB matching "' + clean + '".');
             return;
           }
           renderTrackingData(data);
         } catch (err) {
           showState('error', 'Unable to reach Nutrolix tracking server right now. Please try again in a moment.');
-          if (typeof window.loadZipyPostTracker === 'function') {
-            window.loadZipyPostTracker(false, clean);
-          }
         }
       }
 
@@ -493,150 +565,7 @@
         lookupTracking(val);
       });
 
-      // ZipyPost Official White-Label Tracking Widget Loader (ID: 2327)
-      // Renders the external ZipyPost widget inside an isolated sandboxed iframe so Nutrolix styling & user sessions stay protected
-      const ZIPYPOST_TRACK_URL = 'https://track.zipypost.com/track/2327';
-      let activeZipyFrame = null;
-
-      window.addEventListener('message', function (ev) {
-        if (!activeZipyFrame || ev.source !== activeZipyFrame.contentWindow) return;
-        const msg = ev.data;
-        if (!msg || typeof msg !== 'object' || msg.type !== 'nutrolix-zipypost-height') return;
-        const h = Number(msg.height);
-        if (Number.isFinite(h) && h >= 400 && h <= 4500) {
-          activeZipyFrame.style.height = Math.ceil(h + 24) + 'px';
-        }
-      });
-
-      function buildSandboxedZipyDoc(rawHtml, autoAwb) {
-        const cleanAwb = String(autoAwb || '').trim().replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 64);
-        const safeAwbJson = JSON.stringify(cleanAwb);
-        const helperHead = [
-          '<base href="https://track.zipypost.com/">',
-          '<script src="https://code.jquery.com/jquery-3.7.1.min.js" crossorigin="anonymous"><\/script>',
-          '<style>html,body{margin:0;padding:0;background:#ffffff;overflow-x:hidden;}</style>'
-        ].join('\n');
-        const resizeTail = [
-          '<script>',
-          '(function(){',
-          '  function postH(){',
-          '    try{',
-          '      var h=Math.max(document.documentElement.scrollHeight||0,document.body?document.body.scrollHeight:0,460);',
-          '      window.parent.postMessage({type:"nutrolix-zipypost-height",height:h},"*");',
-          '    }catch(e){}',
-          '  }',
-          '  var autoAwb=' + safeAwbJson + ';',
-          '  function tryAutoSubmitAwb(){',
-          '    if(!autoAwb)return;',
-          '    try{',
-          '      var inp=document.querySelector("input[name*=awb i],input[id*=awb i],input[placeholder*=awb i],input[placeholder*=track i],input[type=text],input[type=search]");',
-          '      if(!inp)return;',
-          '      inp.value=autoAwb;',
-          '      inp.dispatchEvent(new Event("input",{bubbles:true}));',
-          '      inp.dispatchEvent(new Event("change",{bubbles:true}));',
-          '      var btn=document.querySelector("button[type=submit],input[type=submit],button[id*=track i],button[class*=track i],.track-btn");',
-          '      if(btn){btn.click();}',
-          '      else if(inp.form){inp.form.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));}',
-          '    }catch(e){}',
-          '  }',
-          '  window.addEventListener("load",function(){postH();setTimeout(tryAutoSubmitAwb,350);});',
-          '  if(typeof ResizeObserver!=="undefined"&&document.body){new ResizeObserver(postH).observe(document.body);}',
-          '  setInterval(postH,1200);',
-          '  setTimeout(postH,200);',
-          '})();',
-          '<\/script>'
-        ].join('\n');
-        const htmlStr = String(rawHtml || '');
-        if (/<head[^>]*>/i.test(htmlStr)) {
-          return htmlStr
-            .replace(/<head([^>]*)>/i, '<head$1>\n' + helperHead)
-            .replace(/<\/body>/i, resizeTail + '\n</body>');
-        }
-        return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">' +
-          helperHead + '</head><body>' + htmlStr + resizeTail + '</body></html>';
-      }
-
-      function renderZipyFallback(container) {
-        container.innerHTML = '';
-        const box = document.createElement('div');
-        box.className = 'p-8 text-center space-y-3';
-        box.innerHTML = `
-          <div class="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-xl">
-            <i class="fa-solid fa-truck-fast"></i>
-          </div>
-          <p class="text-sm font-black text-slate-900">Live Courier Tracking Portal</p>
-          <p class="text-xs text-slate-500 max-w-md mx-auto">Tap below to open Nutrolix's live ZipyPost shipment tracking page directly, or search your Nutrolix Order ID below.</p>
-          <a href="${ZIPYPOST_TRACK_URL}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black shadow transition">
-            <i class="fa-solid fa-arrow-up-right-from-square"></i>
-            <span>Open Live Tracking</span>
-          </a>
-        `;
-        container.appendChild(box);
-      }
-
-      let cachedZipyWidgetHtml = '';
-      let lastLoadedZipyAwb = null;
-
-      window.loadZipyPostTracker = async function (forceRefresh, autoAwb) {
-        const container = document.getElementById('tracking-data');
-        if (!container) return;
-        const cleanAutoAwb = String(autoAwb || '').trim();
-        if (!forceRefresh && cachedZipyWidgetHtml && lastLoadedZipyAwb === cleanAutoAwb && activeZipyFrame) {
-          return;
-        }
-        container.innerHTML = `
-          <div class="p-10 text-center space-y-3">
-            <div class="w-10 h-10 mx-auto rounded-full border-4 border-emerald-200 border-t-emerald-700 animate-spin"></div>
-            <p class="text-sm font-extrabold text-slate-700">Loading tracking…</p>
-          </div>
-        `;
-        let widgetHtml = (!forceRefresh && cachedZipyWidgetHtml) ? cachedZipyWidgetHtml : '';
-        // 1. Try direct ZipyPost fetch (matches official ZipyPost embed snippet)
-        if (!widgetHtml) {
-          try {
-            const directRes = await fetch(ZIPYPOST_TRACK_URL, { method: 'GET', mode: 'cors', cache: forceRefresh ? 'no-store' : 'default' });
-            if (directRes.ok) {
-              widgetHtml = await directRes.text();
-            }
-          } catch (_) {}
-        }
-
-        // 2. Automatic server-side proxy fallback (for Android WebView or strict browser CORS)
-        if (!widgetHtml || !widgetHtml.trim()) {
-          try {
-            const host = window.NUTROLIX_API_HOST || '';
-            const proxyRes = await fetch(`${host}/api/zipypost-widget${forceRefresh ? '?fresh=1' : ''}`, { cache: 'no-store' });
-            const proxyData = await proxyRes.json().catch(() => ({}));
-            if (proxyRes.ok && proxyData && proxyData.success && proxyData.html) {
-              widgetHtml = proxyData.html;
-            }
-          } catch (_) {}
-        }
-
-        if (!widgetHtml || !widgetHtml.trim()) {
-          renderZipyFallback(container);
-          return;
-        }
-
-        cachedZipyWidgetHtml = widgetHtml;
-        lastLoadedZipyAwb = cleanAutoAwb;
-        container.innerHTML = '';
-        const frame = document.createElement('iframe');
-        frame.id = 'zipyPostTrackerFrame';
-        frame.title = 'Nutrolix Live Shipment Tracking';
-        frame.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox');
-        frame.setAttribute('referrerpolicy', 'no-referrer');
-        frame.style.width = '100%';
-        frame.style.minHeight = '520px';
-        frame.style.height = '620px';
-        frame.style.border = '0';
-        frame.style.display = 'block';
-        frame.srcdoc = buildSandboxedZipyDoc(widgetHtml, cleanAutoAwb);
-        activeZipyFrame = frame;
-        container.appendChild(frame);
-      };
-
-      // Auto-load Nutrolix order summary if /track/<id> or ?id= / ?orderId= / ?awb=
+      // Auto-load live real-time tracking immediately from /track/<ORDER_ID_OR_AWB> or ?id= / ?orderId= / ?awb=
       const params = new URLSearchParams(window.location.search);
       let initialQuery = params.get('id') || params.get('orderId') || params.get('awb') || '';
       if (!initialQuery) {
@@ -648,8 +577,6 @@
       if (initialQuery) {
         document.getElementById('trackQueryInput').value = initialQuery;
         lookupTracking(initialQuery);
-      } else {
-        window.loadZipyPostTracker(false, '');
       }
     })();
   </script>

@@ -3819,6 +3819,64 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (!found) {
+        // Direct AWB live lookup on ZipyPost (Delhivery / BlueDart / Xpressbees / Ekart / etc.)
+        const directShipment = await zipyPostAdapter.fetchZipyPostShipment({
+          awb: cleanQuery
+        }).catch(() => null);
+
+        if (directShipment && directShipment.liveCourierConnected) {
+          const od = directShipment.orderDetails || {};
+          const odItems = Array.isArray(od.items)
+            ? od.items.map((it) => ({
+                id: '',
+                title: String(it.name || 'Nutrolix Item'),
+                variant: String(it.sku || ''),
+                quantity: Number(it.qty || 1),
+                price: Number(it.price || 0),
+                image: '',
+                addons: []
+              }))
+            : [];
+          const directPayload = {
+            success: true,
+            guestTrackingView: true,
+            directAwbLookup: true,
+            shipment: directShipment,
+            order: {
+              id: String(od.order_number || directShipment.awb || cleanQuery),
+              orderId: String(od.order_number || directShipment.awb || cleanQuery),
+              status: String(directShipment.currentStatus || 'In Transit'),
+              statusUpdatedAt: (directShipment.checkpoints && directShipment.checkpoints[0] && directShipment.checkpoints[0].timestamp) || '',
+              cancelReason: '',
+              createdAt: String(od.order_date || directShipment.pickupDate || ''),
+              timestamp: 0,
+              courierName: String(directShipment.courier || 'Courier Partner'),
+              trackingNumber: String(directShipment.awb || cleanQuery),
+              trackingUrl: `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(directShipment.awb || cleanQuery)}`,
+              paymentMethod: String(od.payment_mode || 'Shipment'),
+              paymentStatus: 'Paid',
+              subtotal: Number(od.total || 0),
+              discount: 0,
+              shipping: 0,
+              grandTotal: Number(od.total || 0),
+              items: odItems,
+              customer: {
+                name: String((od.customer && od.customer.name) || 'Customer'),
+                phone: ''
+              },
+              deliveryAddress: {
+                city: String(directShipment.destination || (od.customer && od.customer.area) || ''),
+                state: '',
+                pincode: ''
+              },
+              guestTrackingView: true
+            }
+          };
+          res.writeHead(200, trackCorsHeaders);
+          res.end(JSON.stringify(directPayload));
+          return;
+        }
+
         res.writeHead(404, trackCorsHeaders);
         res.end(JSON.stringify({ success: false, error: 'Order or AWB tracking number not found.' }));
         return;
@@ -3861,17 +3919,25 @@ const server = http.createServer(async (req, res) => {
       const shipmentData = await zipyPostAdapter.fetchZipyPostShipment({
         awb: awbVal,
         orderId: resolvedOrderId,
+        customerPhone: rawPhone,
         courier: courierVal
       }).catch(() => ({
         provider: 'zipypost',
-        configured: false,
+        configured: true,
         liveCourierConnected: false,
         awb: awbVal,
         courier: courierVal,
         currentStatus: '',
+        origin: '',
+        destination: '',
+        pickupDate: '',
         expectedDelivery: '',
-        checkpoints: []
+        checkpoints: [],
+        rtoCheckpoints: []
       }));
+
+      const finalAwbVal = String(shipmentData.awb || awbVal || '').trim();
+      const finalCourierVal = String(shipmentData.courier || courierVal || '').trim();
 
       const trackingPayload = {
         success: true,
@@ -3885,9 +3951,9 @@ const server = http.createServer(async (req, res) => {
           cancelReason: String(found.cancelReason || ''),
           createdAt: found.createdAt || found.orderTime || '',
           timestamp: Number(found.timestamp || found.orderTimeMillis || 0),
-          courierName: courierVal,
-          trackingNumber: awbVal,
-          trackingUrl: safeTrackingUrl || `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(awbVal || resolvedOrderId)}`,
+          courierName: finalCourierVal,
+          trackingNumber: finalAwbVal,
+          trackingUrl: safeTrackingUrl || `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(resolvedOrderId || finalAwbVal)}`,
           paymentMethod: String(found.paymentMethod || 'Online Payment'),
           paymentStatus: String(found.paymentStatus || ''),
           subtotal: Number(found.subtotal || found.grandTotal || found.total || 0),
@@ -3900,7 +3966,7 @@ const server = http.createServer(async (req, res) => {
             phone: maskedPhone
           },
           deliveryAddress: {
-            city: String(rawAddr.city || ''),
+            city: String(rawAddr.city || shipmentData.destination || ''),
             state: String(rawAddr.state || ''),
             pincode: String(rawAddr.pincode || '')
           },
