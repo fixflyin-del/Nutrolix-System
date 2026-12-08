@@ -82,6 +82,10 @@
     { "source": "/cart", "destination": "/cart.html" },
     { "source": "/checkout", "destination": "/cart.html" },
     { "source": "/orders", "destination": "/orders.html" },
+    { "source": "/track", "destination": "/track.html" },
+    { "source": "/track/(.*)", "destination": "/track.html" },
+    { "source": "/tracking", "destination": "/track.html" },
+    { "source": "/tracking/(.*)", "destination": "/track.html" },
     { "source": "/account", "destination": "/account.html" },
     { "source": "/download", "destination": "/download.html" },
     { "source": "/delete-account", "destination": "/delete-account.html" },
@@ -103,7 +107,7 @@
       ]
     },
     {
-      "source": "/(admin|admin\\.html|cart|cart\\.html|checkout|orders|orders\\.html|account|account\\.html|download|download\\.html|delete-account|delete-account\\.html|app\\.html|customer\\.html)",
+      "source": "/(admin|admin\\.html|cart|cart\\.html|checkout|orders|orders\\.html|track|track\\.html|tracking|account|account\\.html|download|download\\.html|delete-account|delete-account\\.html|app\\.html|customer\\.html)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }

@@ -945,6 +945,127 @@
             </div>
           </div>
 
+          <!-- Section 5B: Fast2SMS Automatic WhatsApp Order Updates (With Button) -->
+          <div id="waAutomationSettingsCard" class="bg-emerald-50/60 border border-emerald-200 rounded-3xl p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-emerald-200/80">
+              <div class="flex items-center space-x-2.5">
+                <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-black text-base shadow shrink-0">
+                  <i class="fa-brands fa-whatsapp"></i>
+                </div>
+                <div>
+                  <h3 class="text-sm font-black text-slate-900">Fast2SMS Automatic WhatsApp Order Updates (With Button)</h3>
+                  <p class="text-[11px] text-slate-600">Automatically sends WhatsApp updates with CTA button on Order Confirmed, Prepping, In Transit, Out for Delivery, Delivered &amp; Cancelled — zero manual sending.</p>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="waApiKeyStatusBadge" class="text-[10px] bg-slate-100 text-slate-700 border border-slate-200 font-bold px-2.5 py-1 rounded-full">Checking API Key...</span>
+                <label class="inline-flex items-center gap-2 bg-white border border-emerald-300 rounded-full px-3 py-1 cursor-pointer select-none shadow-2xs">
+                  <input type="checkbox" id="waAutoMasterEnabled" class="w-4 h-4 accent-emerald-600 rounded cursor-pointer">
+                  <span class="text-[11px] font-black text-emerald-900">Auto-Send ON</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">WABA Phone Number ID <span class="text-slate-400 font-normal">(Optional)</span></label>
+                <input type="text" id="waPhoneNumberId" placeholder="e.g. 109283746501928" class="w-full px-3 py-2 text-xs rounded-xl border border-emerald-300 bg-white font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                <span class="text-[10px] text-slate-500 mt-0.5 block">From Fast2SMS WhatsApp Manager (leave blank if default).</span>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Tracking Page Base URL</label>
+                <input type="url" id="waTrackingBaseUrl" value="https://nutrolix.in/track" placeholder="https://nutrolix.in/track" class="w-full px-3 py-2 text-xs rounded-xl border border-emerald-300 bg-white font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                <span class="text-[10px] text-slate-500 mt-0.5 block">Used for <code class="font-mono text-emerald-800">{tracking_url}</code> &amp; dynamic CTA button.</span>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">Test WhatsApp Mobile (10-digit)</label>
+                <input type="tel" id="waTestMobileInput" maxlength="13" inputmode="numeric" placeholder="9876543210" class="w-full px-3 py-2 text-xs rounded-xl border border-emerald-300 bg-white font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                <span class="text-[10px] text-slate-500 mt-0.5 block">Used when clicking the Test button on any stage below.</span>
+              </div>
+            </div>
+
+            <!-- Variable Tokens Quick Guide -->
+            <div class="bg-white/90 border border-emerald-200/80 rounded-2xl p-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <span class="text-[11px] font-black text-emerald-900"><i class="fa-solid fa-code mr-1"></i>Available Dynamic Variables (separate multiple with <code class="px-1 py-0.5 bg-emerald-100 rounded font-mono">|</code>)</span>
+                <span class="text-[10px] text-slate-500 font-semibold">Tap any variable to copy</span>
+              </div>
+              <div class="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                <button type="button" onclick="window.copyWaToken('{customer_name}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{customer_name}</button>
+                <button type="button" onclick="window.copyWaToken('{order_id}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{order_id}</button>
+                <button type="button" onclick="window.copyWaToken('{amount}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{amount}</button>
+                <button type="button" onclick="window.copyWaToken('{items}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{items}</button>
+                <button type="button" onclick="window.copyWaToken('{payment_method}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{payment_method}</button>
+                <button type="button" onclick="window.copyWaToken('{courier}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{courier}</button>
+                <button type="button" onclick="window.copyWaToken('{awb}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{awb}</button>
+                <button type="button" onclick="window.copyWaToken('{tracking_url}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{tracking_url}</button>
+                <button type="button" onclick="window.copyWaToken('{tracking_slug}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{tracking_slug}</button>
+                <button type="button" onclick="window.copyWaToken('{cancel_reason}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{cancel_reason}</button>
+              </div>
+            </div>
+
+            <!-- 6 Order Stage Cards -->
+            <div id="waStagesContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div class="col-span-full text-center py-4 text-xs text-slate-500 font-semibold">Loading WhatsApp order stages...</div>
+            </div>
+
+            <!-- Save Bar & Status -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200/80">
+              <span id="waAutomationSaveStatus" class="text-[11px] font-bold text-emerald-900">Configure Template Name, Message ID, Variables &amp; Button Suffix for each stage, then click Save.</span>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="window.loadWhatsappAutomationSettings(true)" class="px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold text-xs transition cursor-pointer">
+                  <i class="fa-solid fa-rotate mr-1"></i>Refresh
+                </button>
+                <button type="button" id="btnSaveWaAutomation" onclick="window.saveWhatsappAutomationSettings()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow transition cursor-pointer flex items-center gap-1.5">
+                  <i class="fa-solid fa-floppy-disk"></i>
+                  <span>Save WhatsApp Automation</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Recent Auto-Send Delivery Logs -->
+            <details class="bg-white/90 border border-emerald-200 rounded-2xl p-3">
+              <summary class="text-[11px] font-black text-slate-800 cursor-pointer select-none flex items-center justify-between">
+                <span><i class="fa-solid fa-clock-rotate-left text-emerald-600 mr-1.5"></i>Recent Automatic WhatsApp Delivery Logs</span>
+                <span id="waRecentLogsCount" class="text-[10px] font-bold text-slate-500">0 events</span>
+              </summary>
+              <div id="waRecentLogsContainer" class="mt-2.5 max-h-44 overflow-y-auto space-y-1.5 text-[11px]">
+                <div class="text-slate-400 text-center py-2">No automatic WhatsApp messages sent in this server session yet.</div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Section 5C: ZipyPost White-Label Branded Shipment Tracking Portal -->
+          <div class="bg-teal-50/60 border border-teal-200 rounded-3xl p-5 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-teal-200/80">
+              <div class="flex items-center space-x-2.5">
+                <div class="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center font-black text-sm shadow shrink-0">
+                  <i class="fa-solid fa-truck-fast"></i>
+                </div>
+                <div>
+                  <h3 class="text-sm font-black text-slate-900">ZipyPost White-Label Branded Tracking Portal</h3>
+                  <p class="text-[11px] text-slate-600">Customers track their shipments on your own Nutrolix-branded page using Order ID or AWB number. Ready to plug in your ZipyPost API credentials &amp; code anytime.</p>
+                </div>
+              </div>
+              <span id="zipyPostStatusBadge" class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold px-2.5 py-1 rounded-full">✓ ZipyPost Tracking Live (#2327)</span>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-teal-200 px-3.5 py-2.5">
+              <div class="min-w-0">
+                <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Live Branded Tracking URL</span>
+                <a id="zipyPostPortalLink" href="/track" target="_blank" rel="noopener" class="text-xs font-mono font-extrabold text-teal-800 hover:underline break-all">https://nutrolix.in/track</a>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="window.copyWaToken('https://nutrolix.in/track')" class="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-[11px] cursor-pointer">
+                  <i class="fa-regular fa-copy mr-1"></i>Copy URL
+                </button>
+                <a href="/track" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold text-[11px] shadow-xs">
+                  <i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open Page
+                </a>
+              </div>
+            </div>
+          </div>
+
           <!-- Section 6: Direct Customer Data Audit & Reset Utility -->
           <div class="bg-rose-50/60 border border-rose-200 rounded-3xl p-5 shadow-sm space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-rose-200/70">
@@ -1019,16 +1140,30 @@
             </a>
           </div>
 
-          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-2">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-[11px] font-black uppercase text-slate-400">Google Merchant Feed</span>
               <span id="seoAuditProductsCount" class="text-[11px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">XML</span>
             </div>
-            <p class="text-xs text-slate-600">Submit this feed URL in Google Merchant Center (INR catalog).</p>
-            <a href="https://nutrolix.in/feeds/google-merchant.xml" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 hover:underline">
-              <span>/feeds/google-merchant.xml</span>
-              <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
-            </a>
+            <p class="text-xs text-slate-600">Auto-updates live with all Nutrolix products. Paste this URL in Merchant Center &rarr; <strong>Add products from a file &rarr; Enter a link to your file</strong>.</p>
+            <div class="flex flex-wrap items-center gap-2 pt-0.5">
+              <button type="button" onclick="window.copyMerchantFeedUrl('https://nutrolix.in/feeds/google-merchant.xml', this)" class="inline-flex items-center gap-1.5 text-[11px] font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1.5 rounded-lg transition shadow-xs">
+                <i class="fa-regular fa-copy"></i>
+                <span>Copy XML URL</span>
+              </button>
+              <a href="https://nutrolix.in/feeds/google-merchant.xml" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 rounded-lg transition">
+                <span>View XML</span>
+                <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
+              </a>
+              <a href="https://nutrolix.in/feeds/google-merchant.tsv?download=1" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-extrabold text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg transition" title="Download TSV for Google Sheets or manual upload">
+                <i class="fa-solid fa-table text-[10px]"></i>
+                <span>TSV / Sheets</span>
+              </a>
+              <a href="https://nutrolix.in/feeds/google-merchant.csv?download=1" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-extrabold text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg transition" title="Download CSV file">
+                <i class="fa-solid fa-file-csv text-[10px]"></i>
+                <span>CSV</span>
+              </a>
+            </div>
           </div>
 
           <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs space-y-2">
@@ -1120,7 +1255,7 @@
               <span>Payments &amp; Net Profit</span>
               <span id="paymentLedgerSaveStatus" class="text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full font-bold">Live Synced</span>
             </h2>
-            <p class="text-xs text-slate-500 mt-0.5">Only orders marked Delivered by Admin are included. Enter Food Cost &amp; Delivery Charge per order to auto-calculate Net Profit and track Marketing &amp; Other investments.</p>
+            <p class="text-xs text-slate-500 mt-0.5">Only orders marked Delivered by Admin are included. Enter Expenses per order to auto-calculate Order Profit, and Net Profit automatically deducts Marketing &amp; Other Investments.</p>
           </div>
           <div class="flex items-center gap-2 w-full sm:w-auto">
             <input type="text" id="paymentLedgerSearch" oninput="window.renderPaymentsTab()" placeholder="Search item, order ID, customer..." class="w-full sm:w-64 px-3.5 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white">
@@ -1152,22 +1287,23 @@
             </div>
           </div>
 
-          <!-- 2. Total Profit Card -->
+          <!-- 2. Net Profit Card (After Order Expenses & Marketing/Investment Deduction) -->
           <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-indigo-600 via-violet-600 to-purple-600 text-white shadow-lg shadow-indigo-600/20">
             <div class="absolute -right-5 -top-5 w-24 h-24 rounded-full bg-white/10 pointer-events-none"></div>
             <div class="relative flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <p class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-100">Total Profit</p>
-                <p id="payTotalProfit" class="text-2xl sm:text-3xl font-black tracking-tight mt-1">₹0</p>
+                <p class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-100">Net Profit</p>
+                <p class="text-[10px] font-semibold text-white/80">After Expenses &amp; Marketing</p>
+                <p id="payTotalProfit" class="text-2xl sm:text-3xl font-black tracking-tight mt-0.5">₹0</p>
               </div>
               <div class="w-11 h-11 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center text-lg shrink-0">
                 <i class="fa-solid fa-chart-line"></i>
               </div>
             </div>
             <div class="relative mt-3 pt-2.5 border-t border-white/20 flex flex-wrap items-center gap-2 text-[11px] font-bold text-indigo-50">
-              <span id="payTotalFoodCost" class="bg-white/15 px-2 py-0.5 rounded-full">Food: ₹0</span>
-              <span id="payTotalDeliveryCost" class="bg-white/15 px-2 py-0.5 rounded-full">Delivery: ₹0</span>
-              <span id="payProfitAfterInv" class="bg-white/20 px-2 py-0.5 rounded-full">After Inv: ₹0</span>
+              <span id="payTotalExpenses" class="bg-white/15 px-2 py-0.5 rounded-full">Expenses: ₹0</span>
+              <span id="payTotalInvDeduction" class="bg-white/15 px-2 py-0.5 rounded-full">Marketing/Inv: -₹0</span>
+              <span id="payProfitBeforeInv" class="bg-white/20 px-2 py-0.5 rounded-full">Order Profit: ₹0</span>
             </div>
           </div>
 
@@ -1229,30 +1365,28 @@
               <i class="fa-solid fa-table-list text-emerald-600"></i>
               <span>Received Payments Breakdown</span>
             </h3>
-            <span class="text-[11px] font-semibold text-slate-500">Net Profit = Order Amount − Food Cost − Delivery Charge</span>
+            <span class="text-[11px] font-semibold text-slate-500">Order Profit = Order Amount − Expenses • Net Profit = Order Profit − Marketing &amp; Investments</span>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full min-w-[700px] text-left border-collapse text-xs">
+            <table class="w-full min-w-[600px] text-left border-collapse text-xs">
               <thead>
                 <tr class="bg-slate-50 text-slate-500 font-extrabold border-b border-slate-200 uppercase tracking-wider text-[11px]">
-                  <th class="p-3.5 w-[36%]">Item Name</th>
-                  <th class="p-3.5 text-right w-[15%]">Order Amount</th>
-                  <th class="p-3.5 text-right w-[17%]">Food Cost</th>
-                  <th class="p-3.5 text-right w-[17%]">Delivery Charge</th>
-                  <th class="p-3.5 text-right w-[15%]">Net Profit</th>
+                  <th class="p-3.5 w-[44%]">Item Name</th>
+                  <th class="p-3.5 text-right w-[18%]">Order Amount</th>
+                  <th class="p-3.5 text-right w-[20%]">Expenses</th>
+                  <th class="p-3.5 text-right w-[18%]">Order Profit</th>
                 </tr>
               </thead>
               <tbody id="paymentsTableBody" class="divide-y divide-slate-100 bg-white">
                 <tr>
-                  <td colspan="5" class="p-6 text-center text-slate-400 font-semibold">Loading received payments...</td>
+                  <td colspan="4" class="p-6 text-center text-slate-400 font-semibold">Loading received payments...</td>
                 </tr>
               </tbody>
               <tfoot id="paymentsTableFoot" class="bg-slate-50/90 border-t-2 border-slate-200 font-black text-slate-900 text-xs">
                 <tr>
                   <td class="p-3.5 uppercase tracking-wider text-[11px] text-slate-600">Total</td>
                   <td id="payFootSell" class="p-3.5 text-right text-slate-900">₹0</td>
-                  <td id="payFootFood" class="p-3.5 text-right text-amber-700">₹0</td>
-                  <td id="payFootDelivery" class="p-3.5 text-right text-orange-700">₹0</td>
+                  <td id="payFootExpenses" class="p-3.5 text-right text-amber-700">₹0</td>
                   <td id="payFootProfit" class="p-3.5 text-right text-emerald-700">₹0</td>
                 </tr>
               </tfoot>
@@ -2955,7 +3089,12 @@
         window.loadHeroProductsAdmin();
         window.loadBannersAdmin();
       }
-      if (tabId === 'coupons' || tabId === 'settings') window.loadStoreSettings();
+      if (tabId === 'coupons' || tabId === 'settings') {
+        window.loadStoreSettings();
+        if (tabId === 'settings' && typeof window.loadWhatsappAutomationSettings === 'function') {
+          window.loadWhatsappAutomationSettings(false);
+        }
+      }
       if (tabId === 'seo') window.loadSeoSettingsAdmin();
       if (tabId === 'notifications') window.loadNotificationHistory();
       if (tabId === 'reviews') window.loadProductReviewsAdmin();
@@ -3027,6 +3166,22 @@
         }
       } catch (err) {
         console.error('Failed to load SEO settings:', err);
+      }
+    };
+
+    window.copyMerchantFeedUrl = function(url, btnEl) {
+      const done = () => {
+        if (!btnEl) return;
+        const orig = btnEl.innerHTML;
+        btnEl.innerHTML = '<i class="fa-solid fa-check"></i><span>Copied!</span>';
+        setTimeout(() => { btnEl.innerHTML = orig; }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(() => {
+          window.prompt('Copy Google Merchant Feed URL:', url);
+        });
+      } else {
+        window.prompt('Copy Google Merchant Feed URL:', url);
       }
     };
 
@@ -9101,6 +9256,26 @@
       return {};
     }
 
+    function getOrderExpenseVal(row) {
+      if (!row || typeof row !== 'object') return 0;
+      if (row.expense !== undefined && row.expense !== null && row.expense !== '') {
+        const exp = Number(row.expense);
+        if (Number.isFinite(exp) && exp >= 0) return Math.round(exp * 100) / 100;
+      }
+      const fc = Math.max(0, Number(row.foodCost) || 0);
+      const dc = Math.max(0, Number(row.deliveryCharge) || 0);
+      return Math.round((fc + dc) * 100) / 100;
+    }
+
+    function hasSavedOrderExpense(row) {
+      if (!row || typeof row !== 'object') return false;
+      return (
+        (row.expense !== undefined && row.expense !== null && row.expense !== '') ||
+        (row.foodCost !== undefined && row.foodCost !== null && row.foodCost !== '') ||
+        (row.deliveryCharge !== undefined && row.deliveryCharge !== null && row.deliveryCharge !== '')
+      );
+    }
+
     function getReceivedPaymentOrders() {
       const orders = Array.isArray(window.packagedOrders) ? window.packagedOrders : [];
       return orders.filter((o) => {
@@ -9164,9 +9339,8 @@
             document.querySelectorAll('input[data-cost-field]').forEach((inp) => {
               if (inp === document.activeElement) return;
               const oid = String(inp.getAttribute('data-order-id') || '').trim();
-              const fld = String(inp.getAttribute('data-cost-field') || '');
               const row = remoteCosts[oid] || {};
-              const nextVal = (row[fld] !== undefined && row[fld] !== null && row[fld] !== '') ? String(Number(row[fld])) : '';
+              const nextVal = hasSavedOrderExpense(row) ? String(getOrderExpenseVal(row)) : '';
               if (inp.value !== nextVal) inp.value = nextVal;
             });
           } else {
@@ -9208,20 +9382,17 @@
       let totalSell = 0;
       let onlineSell = 0;
       let codSell = 0;
-      let totalFood = 0;
-      let totalDelivery = 0;
-      let totalProfit = 0;
+      let totalExpenses = 0;
+      let orderProfit = 0;
 
       allReceived.forEach((o) => {
         const amt = Number(o.grandTotal || o.total || 0);
         const row = getOrderCostRow(costsMap, o);
-        const fc = Math.max(0, Number(row.foodCost) || 0);
-        const dc = Math.max(0, Number(row.deliveryCharge) || 0);
-        const net = amt - fc - dc;
+        const exp = getOrderExpenseVal(row);
+        const net = amt - exp;
         totalSell += amt;
-        totalFood += fc;
-        totalDelivery += dc;
-        totalProfit += net;
+        totalExpenses += exp;
+        orderProfit += net;
         const pm = String(o.paymentMethod || '').toLowerCase();
         if (pm.includes('cod') || pm.includes('cash')) codSell += amt;
         else onlineSell += amt;
@@ -9229,7 +9400,7 @@
 
       const invObj = (window.adminPaymentLedger && window.adminPaymentLedger.investment) || { total: 0, entries: [] };
       const totalInv = Math.max(0, Number(invObj.total) || 0);
-      const afterInv = totalProfit - totalInv;
+      const finalNetProfit = orderProfit - totalInv;
 
       const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
       setTxt('paymentsCountBadge', String(allReceived.length));
@@ -9237,30 +9408,27 @@
       setTxt('payOrderCount', `${allReceived.length} Delivered`);
       setTxt('payOnlineSplit', `Online: ${formatRupeeVal(onlineSell)}`);
       setTxt('payCodSplit', `COD: ${formatRupeeVal(codSell)}`);
-      setTxt('payTotalProfit', formatRupeeVal(totalProfit));
-      setTxt('payTotalFoodCost', `Food: ${formatRupeeVal(totalFood)}`);
-      setTxt('payTotalDeliveryCost', `Delivery: ${formatRupeeVal(totalDelivery)}`);
-      setTxt('payProfitAfterInv', `After Inv: ${formatRupeeVal(afterInv)}`);
+      setTxt('payTotalProfit', formatRupeeVal(finalNetProfit));
+      setTxt('payTotalExpenses', `Expenses: ${formatRupeeVal(totalExpenses)}`);
+      setTxt('payTotalInvDeduction', `Marketing/Inv: -${formatRupeeVal(totalInv)}`);
+      setTxt('payProfitBeforeInv', `Order Profit: ${formatRupeeVal(orderProfit)}`);
       setTxt('payTotalInvestment', formatRupeeVal(totalInv));
       const invEntries = Array.isArray(invObj.entries) ? invObj.entries : [];
       setTxt('payInvestmentCount', `${invEntries.length} entr${invEntries.length === 1 ? 'y' : 'ies'} added`);
 
       // Footer totals match currently displayed (filtered) rows
       const listForFoot = Array.isArray(filteredOrders) ? filteredOrders : allReceived;
-      let fSell = 0, fFood = 0, fDel = 0, fProf = 0;
+      let fSell = 0, fExp = 0, fProf = 0;
       listForFoot.forEach((o) => {
         const amt = Number(o.grandTotal || o.total || 0);
         const row = getOrderCostRow(costsMap, o);
-        const fc = Math.max(0, Number(row.foodCost) || 0);
-        const dc = Math.max(0, Number(row.deliveryCharge) || 0);
+        const exp = getOrderExpenseVal(row);
         fSell += amt;
-        fFood += fc;
-        fDel += dc;
-        fProf += (amt - fc - dc);
+        fExp += exp;
+        fProf += (amt - exp);
       });
       setTxt('payFootSell', formatRupeeVal(fSell));
-      setTxt('payFootFood', formatRupeeVal(fFood));
-      setTxt('payFootDelivery', formatRupeeVal(fDel));
+      setTxt('payFootExpenses', formatRupeeVal(fExp));
       const fpEl = document.getElementById('payFootProfit');
       if (fpEl) {
         fpEl.textContent = formatRupeeVal(fProf);
@@ -9318,7 +9486,7 @@
       if (isUserEditingPaymentInput()) return;
 
       if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="p-8 text-center text-slate-400 font-semibold">${query ? 'No matching delivered payment records found.' : 'No delivered orders yet. Orders appear here once Admin marks them Delivered.'}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="4" class="p-8 text-center text-slate-400 font-semibold">${query ? 'No matching delivered payment records found.' : 'No delivered orders yet. Orders appear here once Admin marks them Delivered.'}</td></tr>`;
         return;
       }
 
@@ -9328,9 +9496,9 @@
         const safeOid = window.escapeAdminHtml(oid);
         const amt = Number(o.grandTotal || o.total || 0);
         const costRow = getOrderCostRow(costsMap, o);
-        const fcVal = (costRow.foodCost !== undefined && costRow.foodCost !== null && costRow.foodCost !== '') ? Number(costRow.foodCost) : '';
-        const dcVal = (costRow.deliveryCharge !== undefined && costRow.deliveryCharge !== null && costRow.deliveryCharge !== '') ? Number(costRow.deliveryCharge) : '';
-        const net = amt - (Number(fcVal) || 0) - (Number(dcVal) || 0);
+        const expNum = getOrderExpenseVal(costRow);
+        const expDisplay = hasSavedOrderExpense(costRow) ? expNum : '';
+        const net = amt - expNum;
         const itemsArr = Array.isArray(o.items) ? o.items : [];
         const itemsSummary = itemsArr.length > 0
           ? itemsArr.map((it) => {
@@ -9365,15 +9533,9 @@
             </td>
             <td class="p-3.5 text-right align-middle font-black text-slate-900 whitespace-nowrap">${formatRupeeVal(amt)}</td>
             <td class="p-3.5 text-right align-middle">
-              <div class="inline-flex items-center bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white rounded-xl px-2 py-1 w-28">
+              <div class="inline-flex items-center bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white rounded-xl px-2.5 py-1.5 w-32">
                 <span class="text-[11px] font-bold text-slate-400 mr-1">₹</span>
-                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${fcVal === '' ? '' : fcVal}" data-cost-field="foodCost" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onchange="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
-              </div>
-            </td>
-            <td class="p-3.5 text-right align-middle">
-              <div class="inline-flex items-center bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white rounded-xl px-2 py-1 w-28">
-                <span class="text-[11px] font-bold text-slate-400 mr-1">₹</span>
-                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${dcVal === '' ? '' : dcVal}" data-cost-field="deliveryCharge" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onchange="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
+                <input type="number" min="0" step="1" inputmode="decimal" placeholder="0" value="${expDisplay === '' ? '' : expDisplay}" data-cost-field="expense" data-order-id="${safeOid}" oninput="window.handlePaymentCostInput(this, ${Number.isFinite(amt) ? amt : 0})" onchange="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" onblur="window.flushPaymentCostSave(this.getAttribute('data-order-id'))" class="w-full bg-transparent text-right text-xs font-extrabold text-slate-900 outline-none">
               </div>
             </td>
             <td class="p-3.5 text-right align-middle whitespace-nowrap">
@@ -9388,22 +9550,21 @@
       if (!inputEl) return;
       const oid = String(inputEl.getAttribute('data-order-id') || '').trim();
       const field = String(inputEl.getAttribute('data-cost-field') || '');
-      if (!oid || (field !== 'foodCost' && field !== 'deliveryCharge')) return;
+      if (!oid || (field !== 'expense' && field !== 'foodCost' && field !== 'deliveryCharge')) return;
       const raw = Number(inputEl.value);
       const val = (Number.isFinite(raw) && raw >= 0) ? Math.round(raw * 100) / 100 : 0;
 
       if (!window.adminPaymentLedger.orderCosts) window.adminPaymentLedger.orderCosts = {};
-      const prev = window.adminPaymentLedger.orderCosts[oid] || { foodCost: 0, deliveryCharge: 0 };
       window.adminPaymentLedger.orderCosts[oid] = {
-        ...prev,
-        [field]: val,
+        expense: val,
+        foodCost: val,
+        deliveryCharge: 0,
         updatedAt: new Date().toISOString()
       };
       persistPaymentLedgerLocally();
 
-      // Instant live Net Profit cell update
-      const row = window.adminPaymentLedger.orderCosts[oid];
-      const net = (Number(orderAmount) || 0) - (Number(row.foodCost) || 0) - (Number(row.deliveryCharge) || 0);
+      // Instant live Order Profit cell update
+      const net = (Number(orderAmount) || 0) - val;
       const rowEl = inputEl.closest('tr');
       const netCell = rowEl ? rowEl.querySelector('[data-net-profit-cell]') : null;
       if (netCell) {
@@ -9443,14 +9604,14 @@
       }
       const row = (window.adminPaymentLedger && window.adminPaymentLedger.orderCosts && window.adminPaymentLedger.orderCosts[oid]) || null;
       if (!row) return;
+      const expVal = getOrderExpenseVal(row);
       paymentInFlightSaves.add(oid);
       try {
         setPaymentLedgerStatus('Saving...', 'saving');
         const data = await fetchPaymentLedgerWithAuth('POST', {
           action: 'upsertOrderCost',
           orderId: oid,
-          foodCost: Number(row.foodCost) || 0,
-          deliveryCharge: Number(row.deliveryCharge) || 0
+          expense: expVal
         }, { keepalive: Boolean(useKeepalive) });
         if (data && data.ledger) {
           window.adminPaymentLedger = data.ledger;
@@ -9600,6 +9761,335 @@
         setPaymentLedgerStatus('Saved locally', 'error');
       }
     };
+
+    // =========================================================================
+    // FAST2SMS AUTOMATIC WHATSAPP ORDER UPDATES + ZIPYPOST TRACKING PORTAL
+    // =========================================================================
+    const DEFAULT_WA_STAGE_DEFS = [
+      { key: 'order_confirmed', label: 'Order Confirmed', badge: 'Confirmed', description: 'Auto-sent when COD order is placed or online payment succeeds.', defaultVariables: '{customer_name}|{order_id}|{amount}', defaultButtonVariable: '{order_id}' },
+      { key: 'preparing', label: 'Preparing / Prepping', badge: 'Prepping', description: 'Auto-sent when Admin marks the order Preparing / Processing.', defaultVariables: '{customer_name}|{order_id}', defaultButtonVariable: '{order_id}' },
+      { key: 'in_transit', label: 'In Transit / Shipped', badge: 'In Transit', description: 'Auto-sent when order is Packed / Dispatched / Shipped / In Transit.', defaultVariables: '{customer_name}|{order_id}|{courier}|{awb}', defaultButtonVariable: '{tracking_slug}' },
+      { key: 'out_for_delivery', label: 'Out for Delivery', badge: 'Out for Delivery', description: 'Auto-sent when order is marked Out for Delivery.', defaultVariables: '{customer_name}|{order_id}|{courier}', defaultButtonVariable: '{tracking_slug}' },
+      { key: 'delivered', label: 'Delivered', badge: 'Delivered', description: 'Auto-sent when Admin marks the order Delivered.', defaultVariables: '{customer_name}|{order_id}', defaultButtonVariable: '{order_id}' },
+      { key: 'cancelled', label: 'Order Cancelled', badge: 'Cancelled', description: 'Auto-sent when an order is Cancelled.', defaultVariables: '{customer_name}|{order_id}|{cancel_reason}', defaultButtonVariable: '' }
+    ];
+
+    window.__waAutomationState = {
+      settings: null,
+      stages: DEFAULT_WA_STAGE_DEFS,
+      apiKeyConfigured: false,
+      zipyPostStatus: null,
+      recentLogs: []
+    };
+
+    window.copyWaToken = function(val) {
+      const txt = String(val || '');
+      if (!txt) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).catch(() => {});
+      }
+      const st = document.getElementById('waAutomationSaveStatus');
+      if (st) {
+        st.textContent = `Copied: ${txt}`;
+        st.className = 'text-[11px] font-bold text-emerald-700';
+      }
+    };
+
+    async function fetchWaAutomationWithAuth(endpointPath, method, bodyObj) {
+      const host = window.NUTROLIX_API_HOST || '';
+      const url = host + endpointPath + (method === 'GET' ? '?t=' + Date.now() : '');
+      const exec = async (forceRefresh) => {
+        const headers = await buildPaymentLedgerAuthHeaders(forceRefresh);
+        const opts = { method, headers, cache: 'no-store' };
+        if (method === 'POST') opts.body = JSON.stringify(bodyObj || {});
+        return fetch(url, opts);
+      };
+      let res = await exec(false);
+      if (res.status === 401) res = await exec(true);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && !data) throw new Error(`Server error (${res.status})`);
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    function renderWaRecentLogs(logs) {
+      const wrap = document.getElementById('waRecentLogsContainer');
+      const countEl = document.getElementById('waRecentLogsCount');
+      const list = Array.isArray(logs) ? logs : [];
+      if (countEl) countEl.textContent = `${list.length} event${list.length === 1 ? '' : 's'}`;
+      if (!wrap) return;
+      if (list.length === 0) {
+        wrap.innerHTML = '<div class="text-slate-400 text-center py-2">No automatic WhatsApp messages sent in this server session yet.</div>';
+        return;
+      }
+      wrap.innerHTML = list.map((l) => {
+        const ok = Boolean(l.sent);
+        const badge = ok
+          ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px]">SENT</span>'
+          : '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-black text-[9px]">FAILED</span>';
+        const ts = l.timestamp ? new Date(l.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+        const detail = ok
+          ? `MsgID: ${window.escapeAdminHtml(l.messageId || '')} • Vars: ${window.escapeAdminHtml(l.variables || '-')}`
+          : window.escapeAdminHtml(l.reason || l.error || 'Delivery error');
+        return `
+          <div class="flex items-start justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${badge}
+                <span class="font-black text-slate-800">${window.escapeAdminHtml(l.stageKey || '')}</span>
+                <span class="font-mono text-slate-600">#${window.escapeAdminHtml(l.orderId || '')}</span>
+                ${l.mobile ? `<span class="font-mono text-slate-500">(${window.escapeAdminHtml(l.mobile)})</span>` : ''}
+                ${l.isTest ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">TEST</span>' : ''}
+              </div>
+              <p class="text-[10px] text-slate-500 truncate mt-0.5">${detail}</p>
+            </div>
+            <span class="text-[10px] text-slate-400 font-mono shrink-0">${window.escapeAdminHtml(ts)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.renderWhatsappAutomationUI = function() {
+      const st = window.__waAutomationState || {};
+      const settings = st.settings || { enabled: false, phoneNumberId: '', trackingBaseUrl: 'https://nutrolix.in/track', templates: {} };
+      const stages = Array.isArray(st.stages) && st.stages.length ? st.stages : DEFAULT_WA_STAGE_DEFS;
+
+      const masterEl = document.getElementById('waAutoMasterEnabled');
+      if (masterEl) masterEl.checked = Boolean(settings.enabled);
+      const pidEl = document.getElementById('waPhoneNumberId');
+      if (pidEl) pidEl.value = settings.phoneNumberId || '';
+      const trackEl = document.getElementById('waTrackingBaseUrl');
+      if (trackEl) trackEl.value = settings.trackingBaseUrl || 'https://nutrolix.in/track';
+
+      const keyBadge = document.getElementById('waApiKeyStatusBadge');
+      if (keyBadge) {
+        if (st.apiKeyConfigured) {
+          keyBadge.textContent = '✓ FAST2SMS_API_KEY Active';
+          keyBadge.className = 'text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold px-2.5 py-1 rounded-full';
+        } else {
+          keyBadge.textContent = '⚠ Set FAST2SMS_API_KEY on Server';
+          keyBadge.className = 'text-[10px] bg-amber-100 text-amber-800 border border-amber-300 font-bold px-2.5 py-1 rounded-full';
+        }
+      }
+
+      const zipyBadge = document.getElementById('zipyPostStatusBadge');
+      if (zipyBadge && st.zipyPostStatus) {
+        if (st.zipyPostStatus.configured || st.zipyPostStatus.widgetEnabled) {
+          const idTag = st.zipyPostStatus.widgetId ? ` (#${st.zipyPostStatus.widgetId})` : '';
+          zipyBadge.textContent = st.zipyPostStatus.configured
+            ? `✓ ZipyPost API + Widget Live${idTag}`
+            : `✓ ZipyPost Tracking Live${idTag}`;
+          zipyBadge.className = 'text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold px-2.5 py-1 rounded-full';
+        } else {
+          zipyBadge.textContent = 'Ready for ZipyPost API Code';
+          zipyBadge.className = 'text-[10px] bg-amber-100 text-amber-800 border border-amber-200 font-bold px-2.5 py-1 rounded-full';
+        }
+      }
+
+      const container = document.getElementById('waStagesContainer');
+      if (container) {
+        const tMap = (settings && settings.templates && typeof settings.templates === 'object') ? settings.templates : {};
+        container.innerHTML = stages.map((def) => {
+          const tpl = tMap[def.key] || {};
+          const checked = tpl.enabled ? 'checked' : '';
+          const safeKey = window.escapeAdminHtml(def.key);
+          const safeName = window.escapeAdminHtml(tpl.templateName || '');
+          const safeMsgId = window.escapeAdminHtml(tpl.messageId || '');
+          const safeVars = window.escapeAdminHtml(tpl.variables !== undefined ? tpl.variables : (def.defaultVariables || ''));
+          const safeBtnVar = window.escapeAdminHtml(tpl.buttonVariable !== undefined ? tpl.buttonVariable : (def.defaultButtonVariable || ''));
+          return `
+            <div class="bg-white border border-emerald-200/90 rounded-2xl p-3.5 space-y-2.5 shadow-2xs" data-wa-stage-card="${safeKey}">
+              <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-black text-slate-900">${window.escapeAdminHtml(def.label)}</span>
+                    <span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">${window.escapeAdminHtml(def.badge || def.key)}</span>
+                  </div>
+                  <p class="text-[10px] text-slate-500 mt-0.5 leading-snug">${window.escapeAdminHtml(def.description || '')}</p>
+                </div>
+                <label class="inline-flex items-center gap-1.5 shrink-0 cursor-pointer select-none bg-slate-50 border border-slate-200 rounded-full px-2.5 py-1">
+                  <input type="checkbox" data-wa-field="enabled" ${checked} class="w-3.5 h-3.5 accent-emerald-600 cursor-pointer">
+                  <span class="text-[10px] font-black text-slate-700">ON</span>
+                </label>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Template Name</label>
+                  <input type="text" data-wa-field="templateName" value="${safeName}" placeholder="e.g. nutrolix_${safeKey}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Template Message ID *</label>
+                  <input type="text" data-wa-field="messageId" value="${safeMsgId}" placeholder="Fast2SMS Message ID" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Body Variables <span class="text-slate-400 font-normal">(pipe | separated)</span></label>
+                <input type="text" data-wa-field="variables" value="${safeVars}" placeholder="${window.escapeAdminHtml(def.defaultVariables || '{customer_name}|{order_id}')}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+              </div>
+
+              <div class="flex flex-col sm:flex-row sm:items-end gap-2">
+                <div class="flex-1 min-w-0">
+                  <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Button Variable / URL Suffix <span class="text-slate-400 font-normal">(for CTA Button)</span></label>
+                  <input type="text" data-wa-field="buttonVariable" value="${safeBtnVar}" placeholder="e.g. {tracking_slug} or {order_id}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                </div>
+                <button type="button" onclick="window.testWhatsappAutomationStage('${safeKey}', this)" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white font-bold text-[11px] shrink-0 transition cursor-pointer flex items-center justify-center gap-1">
+                  <i class="fa-solid fa-paper-plane text-[10px]"></i>
+                  <span>Send Test</span>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      renderWaRecentLogs(st.recentLogs || []);
+    };
+
+    window.collectWhatsappAutomationForm = function() {
+      const templates = {};
+      document.querySelectorAll('[data-wa-stage-card]').forEach((card) => {
+        const key = String(card.getAttribute('data-wa-stage-card') || '').trim();
+        if (!key) return;
+        const getInp = (f) => card.querySelector(`[data-wa-field="${f}"]`);
+        templates[key] = {
+          enabled: Boolean(getInp('enabled') && getInp('enabled').checked),
+          templateName: String((getInp('templateName') && getInp('templateName').value) || '').trim(),
+          messageId: String((getInp('messageId') && getInp('messageId').value) || '').trim(),
+          variables: String((getInp('variables') && getInp('variables').value) || '').trim(),
+          buttonVariable: String((getInp('buttonVariable') && getInp('buttonVariable').value) || '').trim()
+        };
+      });
+      return {
+        enabled: Boolean(document.getElementById('waAutoMasterEnabled')?.checked),
+        phoneNumberId: String(document.getElementById('waPhoneNumberId')?.value || '').trim(),
+        trackingBaseUrl: String(document.getElementById('waTrackingBaseUrl')?.value || 'https://nutrolix.in/track').trim(),
+        templates
+      };
+    };
+
+    window.loadWhatsappAutomationSettings = async function(showStatusMsg = false) {
+      const stEl = document.getElementById('waAutomationSaveStatus');
+      try {
+        if (showStatusMsg && stEl) {
+          stEl.textContent = 'Refreshing Fast2SMS WhatsApp automation settings...';
+          stEl.className = 'text-[11px] font-bold text-amber-700';
+        }
+        const { ok, data } = await fetchWaAutomationWithAuth('/api/admin/whatsapp-automation', 'GET');
+        if (ok && data && data.success) {
+          window.__waAutomationState = {
+            settings: data.settings,
+            stages: Array.isArray(data.stages) && data.stages.length ? data.stages : DEFAULT_WA_STAGE_DEFS,
+            apiKeyConfigured: Boolean(data.apiKeyConfigured),
+            zipyPostStatus: data.zipyPostStatus || null,
+            recentLogs: Array.isArray(data.recentLogs) ? data.recentLogs : []
+          };
+          window.renderWhatsappAutomationUI();
+          if (showStatusMsg && stEl) {
+            stEl.textContent = '✅ WhatsApp automation settings synced from server.';
+            stEl.className = 'text-[11px] font-bold text-emerald-800';
+          }
+        }
+      } catch (err) {
+        console.warn('[WhatsApp Automation] Load notice:', err && err.message);
+        if (!window.__waAutomationState.settings) {
+          window.renderWhatsappAutomationUI();
+        }
+      }
+    };
+
+    window.saveWhatsappAutomationSettings = async function() {
+      const btn = document.getElementById('btnSaveWaAutomation');
+      const stEl = document.getElementById('waAutomationSaveStatus');
+      const payloadSettings = window.collectWhatsappAutomationForm();
+      if (btn) btn.disabled = true;
+      if (stEl) {
+        stEl.textContent = 'Saving WhatsApp automation settings...';
+        stEl.className = 'text-[11px] font-bold text-amber-700';
+      }
+      try {
+        const { ok, data } = await fetchWaAutomationWithAuth('/api/admin/whatsapp-automation', 'POST', { settings: payloadSettings });
+        if (!ok || !data || !data.success) {
+          throw new Error((data && data.error) || 'Failed to save WhatsApp automation settings.');
+        }
+        window.__waAutomationState.settings = data.settings;
+        window.__waAutomationState.apiKeyConfigured = Boolean(data.apiKeyConfigured);
+        if (Array.isArray(data.recentLogs)) window.__waAutomationState.recentLogs = data.recentLogs;
+        window.renderWhatsappAutomationUI();
+        if (stEl) {
+          const t = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+          stEl.textContent = `✅ Saved & Live (${t}) — Auto WhatsApp updates active for enabled stages.`;
+          stEl.className = 'text-[11px] font-bold text-emerald-800';
+        }
+      } catch (err) {
+        if (stEl) {
+          stEl.textContent = `❌ ${err && err.message ? err.message : 'Unable to save settings.'}`;
+          stEl.className = 'text-[11px] font-bold text-rose-700';
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    window.testWhatsappAutomationStage = async function(stageKey, btnEl) {
+      const mobile = String(document.getElementById('waTestMobileInput')?.value || '').trim();
+      const stEl = document.getElementById('waAutomationSaveStatus');
+      if (!mobile || mobile.replace(/\D/g, '').length < 10) {
+        if (stEl) {
+          stEl.textContent = '⚠ Enter a valid 10-digit Test WhatsApp Mobile number above first.';
+          stEl.className = 'text-[11px] font-bold text-amber-700';
+        }
+        const mInp = document.getElementById('waTestMobileInput');
+        if (mInp) mInp.focus();
+        return;
+      }
+      const origHtml = btnEl ? btnEl.innerHTML : '';
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-[10px]"></i><span>Sending...</span>';
+      }
+      try {
+        const currentSettings = window.collectWhatsappAutomationForm();
+        const { ok, data } = await fetchWaAutomationWithAuth('/api/admin/whatsapp-automation/test', 'POST', {
+          mobile,
+          stageKey,
+          settings: currentSettings
+        });
+        if (data && Array.isArray(data.recentLogs)) {
+          window.__waAutomationState.recentLogs = data.recentLogs;
+          renderWaRecentLogs(data.recentLogs);
+        }
+        if (ok && data && data.success) {
+          if (stEl) {
+            stEl.textContent = `✅ Test WhatsApp sent for "${stageKey}" to ${mobile}!`;
+            stEl.className = 'text-[11px] font-bold text-emerald-800';
+          }
+        } else {
+          const reason = (data && ((data.result && (data.result.reason || data.result.error)) || data.error)) || 'Fast2SMS rejected test message.';
+          if (stEl) {
+            stEl.textContent = `❌ Test failed (${stageKey}): ${reason}`;
+            stEl.className = 'text-[11px] font-bold text-rose-700';
+          }
+        }
+      } catch (err) {
+        if (stEl) {
+          stEl.textContent = `❌ Test failed: ${err && err.message ? err.message : 'Network error'}`;
+          stEl.className = 'text-[11px] font-bold text-rose-700';
+        }
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerHTML = origHtml;
+        }
+      }
+    };
+
+    // Initial boot load for WhatsApp automation settings
+    setTimeout(() => {
+      if (typeof window.loadWhatsappAutomationSettings === 'function') {
+        window.loadWhatsappAutomationSettings(false);
+      }
+    }, 800);
   </script>
   <!-- Zomato-Style Fixed Bottom Navigation Bar (Mobile & Android Admin App Only — Hidden on Desktop) -->
   <nav id="adminBottomNav" aria-label="Admin Bottom Navigation" class="admin-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]">

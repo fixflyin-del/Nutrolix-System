@@ -352,7 +352,13 @@
 
           <!-- 5-Step Live Tracking Progress Stepper (plus Cancelled banner) -->
           <div class="py-2">
-            <h4 class="text-xs font-black text-slate-400 uppercase tracking-wider mb-4">Live Delivery Progress</h4>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h4 class="text-xs font-black text-slate-400 uppercase tracking-wider">Live Delivery Progress</h4>
+              <a id="btnOpenLiveCourierTrack" href="/track" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-black transition">
+                <i class="fa-solid fa-truck-fast text-[10px]"></i>
+                <span>Live Courier Tracking</span>
+              </a>
+            </div>
 
             <div id="cancelledStatusNotice" class="hidden p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold mb-3 flex items-center space-x-2">
               <i class="fa-solid fa-circle-xmark text-base text-rose-600"></i>
@@ -1009,6 +1015,11 @@
       }
 
       const ordIdText = order.id || order.orderId;
+      const trackBtn = document.getElementById('btnOpenLiveCourierTrack');
+      if (trackBtn) {
+        const trackSlug = String(order.trackingNumber || ordIdText || '').trim();
+        trackBtn.href = trackSlug ? ('/track/' + encodeURIComponent(trackSlug)) : '/track';
+      }
       const itemsListText = (order.items || []).map(it => `${it.title || it.name} (x${it.quantity || 1})`).join(', ');
       const whatsappMsg = `Hi Nutrolix Support, I need assistance with my Order #${ordIdText}.\nItems: ${itemsListText}\nTotal Amount: ₹${order.grandTotal || order.total}.\nPlease update me on delivery status.`;
       document.getElementById('btnOrderWhatsappSupport').href = `https://wa.me/919076254354?text=${encodeURIComponent(whatsappMsg)}`;

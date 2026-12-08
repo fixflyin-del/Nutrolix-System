@@ -9,9 +9,36 @@ const nutrolixCore = require('./lib/nutrolix-core');
 const customerSync = require('./lib/nutrolix-customer-sync');
 const nutrolixPurge = require('./lib/nutrolix-purge');
 const nutrolixSeo = require('./lib/nutrolix-seo');
+const fast2smsWhatsapp = require('./lib/fast2sms-whatsapp');
+const zipyPostAdapter = require('./lib/zipypost-adapter');
 
 const PORT = 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+async function getLiveWhatsappAutomationSettings(forceFresh = false) {
+  const waFile = path.join(PUBLIC_DIR, 'data', 'whatsapp_automation.json');
+  const defaults = fast2smsWhatsapp.buildDefaultWhatsappAutomationSettings();
+  try {
+    const raw = await readCatalogDocOrFallback('whatsapp_automation', waFile, defaults, { forceFresh });
+    return fast2smsWhatsapp.normalizeWhatsappAutomationSettings(raw, defaults);
+  } catch (_) {
+    return defaults;
+  }
+}
+
+async function triggerAutoWhatsappForOrder(order, rawStatus, extra = {}) {
+  try {
+    const settings = await getLiveWhatsappAutomationSettings(false);
+    return await fast2smsWhatsapp.dispatchAutoWhatsappOrderUpdate({
+      settings,
+      order,
+      rawStatus,
+      extra
+    });
+  } catch (err) {
+    return { sent: false, error: (err && err.message) || 'Auto WhatsApp dispatch error' };
+  }
+}
 
 // Gemini Model Configuration per gemini-api skill (MANDATORY: gemini-3.5-flash or gemini-3.1-pro-preview)
 const GEMINI_MODEL = 'gemini-3.5-flash';
@@ -2779,20 +2806,68 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if ((reqPath === '/feeds/google-merchant.xml' || reqPath === '/merchant-feed.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
+  if ((reqPath === '/feeds/google-merchant.xml' || reqPath === '/merchant-feed.xml' || reqPath === '/google-merchant-feed.xml') && (req.method === 'GET' || req.method === 'HEAD')) {
     try {
       const [products, storeSettings] = await Promise.all([
         getLiveProductsForSeo(),
         getLiveStoreSettingsForSeo()
       ]);
       const xml = nutrolixSeo.buildGoogleMerchantFeedXml({ products, storeSettings });
-      sendCompressedResponse(req, res, 200, {
+      const headers = {
         'Content-Type': 'application/xml; charset=utf-8',
-        'Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600'
-      }, xml);
+        'Cache-Control': 'public, max-age=300, stale-while-revalidate=600'
+      };
+      if (parsedUrl.query && String(parsedUrl.query.download || '') === '1') {
+        headers['Content-Disposition'] = 'attachment; filename="nutrolix-google-merchant-feed.xml"';
+      }
+      sendCompressedResponse(req, res, 200, headers, xml);
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Merchant feed generation error');
+    }
+    return;
+  }
+
+  if ((reqPath === '/feeds/google-merchant.tsv' || reqPath === '/merchant-feed.tsv' || reqPath === '/google-merchant-feed.tsv') && (req.method === 'GET' || req.method === 'HEAD')) {
+    try {
+      const [products, storeSettings] = await Promise.all([
+        getLiveProductsForSeo(),
+        getLiveStoreSettingsForSeo()
+      ]);
+      const tsv = nutrolixSeo.buildGoogleMerchantFeedTsv({ products, storeSettings });
+      const headers = {
+        'Content-Type': 'text/tab-separated-values; charset=utf-8',
+        'Cache-Control': 'public, max-age=300, stale-while-revalidate=600'
+      };
+      if (parsedUrl.query && String(parsedUrl.query.download || '') === '1') {
+        headers['Content-Disposition'] = 'attachment; filename="nutrolix-google-merchant-feed.tsv"';
+      }
+      sendCompressedResponse(req, res, 200, headers, tsv);
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Merchant TSV feed generation error');
+    }
+    return;
+  }
+
+  if ((reqPath === '/feeds/google-merchant.csv' || reqPath === '/merchant-feed.csv' || reqPath === '/google-merchant-feed.csv') && (req.method === 'GET' || req.method === 'HEAD')) {
+    try {
+      const [products, storeSettings] = await Promise.all([
+        getLiveProductsForSeo(),
+        getLiveStoreSettingsForSeo()
+      ]);
+      const csv = nutrolixSeo.buildGoogleMerchantFeedCsv({ products, storeSettings });
+      const headers = {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Cache-Control': 'public, max-age=300, stale-while-revalidate=600'
+      };
+      if (parsedUrl.query && String(parsedUrl.query.download || '') === '1') {
+        headers['Content-Disposition'] = 'attachment; filename="nutrolix-google-merchant-feed.csv"';
+      }
+      sendCompressedResponse(req, res, 200, headers, csv);
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Merchant CSV feed generation error');
     }
     return;
   }
@@ -2840,6 +2915,8 @@ const server = http.createServer(async (req, res) => {
         sitemapUrl: `${nutrolixSeo.SITE_ORIGIN}/sitemap.xml`,
         robotsUrl: `${nutrolixSeo.SITE_ORIGIN}/robots.txt`,
         merchantFeedUrl: `${nutrolixSeo.SITE_ORIGIN}/feeds/google-merchant.xml`,
+        merchantFeedTsvUrl: `${nutrolixSeo.SITE_ORIGIN}/feeds/google-merchant.tsv`,
+        merchantFeedCsvUrl: `${nutrolixSeo.SITE_ORIGIN}/feeds/google-merchant.csv`,
         staticPublicPageCount: Object.keys(nutrolixSeo.DEFAULT_PAGE_SEO).length,
         indexableProductCount: indexableProducts.length,
         indexableBlogCount: indexableBlogs.length,
@@ -3645,8 +3722,45 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Privacy-Safe Single Order Live Tracking API (allows WhatsApp tracking links without forcing repeat OTP)
-  if (reqPath === '/api/orders/track' || reqPath === '/api/nutrition-orders/track') {
+  // ZipyPost Official White-Label Tracking Widget Proxy (Strictly Allowlisted Nutrolix Seller ID 2327)
+  if (reqPath === '/api/zipypost-widget') {
+    const zpHeaders = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'public, max-age=300',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, OPTIONS'
+    };
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, zpHeaders);
+      res.end();
+      return;
+    }
+    if (req.method === 'GET') {
+      try {
+        const forceRefresh = reqUrl.searchParams.get('fresh') === '1';
+        const data = await zipyPostAdapter.fetchZipyPostWidgetHtml(forceRefresh);
+        res.writeHead(data.ok ? 200 : 502, zpHeaders);
+        res.end(JSON.stringify({
+          success: Boolean(data.ok),
+          html: data.html || '',
+          widgetUrl: data.widgetUrl || zipyPostAdapter.ZIPYPOST_WIDGET_URL,
+          error: data.ok ? undefined : (data.error || 'Unable to load ZipyPost tracking widget.')
+        }));
+      } catch (err) {
+        res.writeHead(502, zpHeaders);
+        res.end(JSON.stringify({
+          success: false,
+          html: '',
+          widgetUrl: zipyPostAdapter.ZIPYPOST_WIDGET_URL,
+          error: (err && err.message) || 'Unable to load ZipyPost tracking widget.'
+        }));
+      }
+      return;
+    }
+  }
+
+  // Privacy-Safe Single Order & White-Label Shipment Live Tracking API (Order ID or AWB + ZipyPost Hook)
+  if (reqPath === '/api/orders/track' || reqPath === '/api/nutrition-orders/track' || reqPath === '/api/shipment-track') {
     const trackCorsHeaders = {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
@@ -3663,23 +3777,27 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
       return;
     }
-    const cleanOrderId = String(parsedUrl.query.orderId || parsedUrl.query.id || '').trim();
-    if (!/^[A-Za-z0-9_-]{4,40}$/.test(cleanOrderId)) {
+    const cleanQuery = String(parsedUrl.query.orderId || parsedUrl.query.id || parsedUrl.query.awb || '').trim();
+    if (!/^[A-Za-z0-9_-]{4,50}$/.test(cleanQuery)) {
       res.writeHead(400, trackCorsHeaders);
-      res.end(JSON.stringify({ success: false, error: 'Invalid order ID.' }));
+      res.end(JSON.stringify({ success: false, error: 'Please enter a valid Order ID or AWB number.' }));
       return;
     }
     try {
       const ordersFile = path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json');
       const localOrders = safeReadJson(ordersFile, []);
-      let found = (Array.isArray(localOrders) ? localOrders : []).find(
-        (o) => String(o.orderId || o.id || '').trim() === cleanOrderId
-      ) || null;
+      const cleanQueryLower = cleanQuery.toLowerCase();
+      let found = (Array.isArray(localOrders) ? localOrders : []).find((o) => {
+        const oid = String(o.orderId || o.id || '').trim().toLowerCase();
+        const awb = String(o.trackingNumber || o.awb || '').trim().toLowerCase();
+        return oid === cleanQueryLower || (awb && awb === cleanQueryLower);
+      }) || null;
 
       try {
-        const fsDoc = await nutrolixCore.firestoreGetFirstAvailable('orders/' + cleanOrderId);
+        const directLookupId = found ? String(found.orderId || found.id || cleanQuery).trim() : cleanQuery;
+        const fsDoc = await nutrolixCore.firestoreGetFirstAvailable('orders/' + directLookupId);
         if (fsDoc) {
-          const cleanDoc = { ...fsDoc, id: cleanOrderId, orderId: cleanOrderId };
+          const cleanDoc = { ...fsDoc, id: directLookupId, orderId: directLookupId };
           delete cleanDoc._docId;
           delete cleanDoc._docName;
           found = found ? { ...found, ...cleanDoc } : cleanDoc;
@@ -3687,8 +3805,22 @@ const server = http.createServer(async (req, res) => {
       } catch (_) {}
 
       if (!found) {
+        // Fallback: check live Firestore orders feed for AWB or case-insensitive Order ID
+        try {
+          const feedDoc = await readCatalogDocOrFallback('latest_orders_feed', ordersFile, []);
+          const feedArr = Array.isArray(feedDoc) ? feedDoc : (feedDoc && Array.isArray(feedDoc.orders) ? feedDoc.orders : []);
+          const matchedFeed = feedArr.find((o) => {
+            const oid = String(o.orderId || o.id || '').trim().toLowerCase();
+            const awb = String(o.trackingNumber || o.awb || '').trim().toLowerCase();
+            return oid === cleanQueryLower || (awb && awb === cleanQueryLower);
+          });
+          if (matchedFeed) found = matchedFeed;
+        } catch (_) {}
+      }
+
+      if (!found) {
         res.writeHead(404, trackCorsHeaders);
-        res.end(JSON.stringify({ success: false, error: 'Order not found.' }));
+        res.end(JSON.stringify({ success: false, error: 'Order or AWB tracking number not found.' }));
         return;
       }
 
@@ -3702,6 +3834,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      const resolvedOrderId = String(found.orderId || found.id || cleanQuery).trim();
       const rawName = String((found.customer && found.customer.name) || found.customerName || 'Customer').trim();
       const firstName = rawName.split(/\s+/)[0] || 'Customer';
       const rawPhone = normalizePhone((found.customer && found.customer.phone) || found.customerPhone || '');
@@ -3723,18 +3856,38 @@ const server = http.createServer(async (req, res) => {
           : []
       }));
 
+      const awbVal = String(found.trackingNumber || found.awb || '').trim();
+      const courierVal = String(found.courierName || found.courier || '').trim();
+      const shipmentData = await zipyPostAdapter.fetchZipyPostShipment({
+        awb: awbVal,
+        orderId: resolvedOrderId,
+        courier: courierVal
+      }).catch(() => ({
+        provider: 'zipypost',
+        configured: false,
+        liveCourierConnected: false,
+        awb: awbVal,
+        courier: courierVal,
+        currentStatus: '',
+        expectedDelivery: '',
+        checkpoints: []
+      }));
+
       const trackingPayload = {
         success: true,
         guestTrackingView: true,
+        shipment: shipmentData,
         order: {
-          id: cleanOrderId,
-          orderId: cleanOrderId,
+          id: resolvedOrderId,
+          orderId: resolvedOrderId,
           status: String(found.status || 'Confirmed'),
+          statusUpdatedAt: String(found.statusUpdatedAt || ''),
+          cancelReason: String(found.cancelReason || ''),
           createdAt: found.createdAt || found.orderTime || '',
           timestamp: Number(found.timestamp || found.orderTimeMillis || 0),
-          courierName: String(found.courierName || found.courier || ''),
-          trackingNumber: String(found.trackingNumber || ''),
-          trackingUrl: safeTrackingUrl,
+          courierName: courierVal,
+          trackingNumber: awbVal,
+          trackingUrl: safeTrackingUrl || `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(awbVal || resolvedOrderId)}`,
           paymentMethod: String(found.paymentMethod || 'Online Payment'),
           paymentStatus: String(found.paymentStatus || ''),
           subtotal: Number(found.subtotal || found.grandTotal || found.total || 0),
@@ -4210,6 +4363,8 @@ const server = http.createServer(async (req, res) => {
                 return r;
               }).catch(error => ({ error: error.message }))
         ]);
+        // Non-blocking Fast2SMS automatic WhatsApp Order Confirmed notification (for COD & instant orders)
+        triggerAutoWhatsappForOrder(order, 'Order Confirmed', { customerPhone: order.customerPhone }).catch(() => {});
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({ success: true, customerPush, adminPush }));
       } catch (err) {
@@ -4466,6 +4621,7 @@ const server = http.createServer(async (req, res) => {
           customerEmail: payload.customerEmail || (existingOrder && existingOrder.customerEmail) || ''
         });
 
+        const cancelReason = String(payload.reason || payload.cancelReason || '').trim();
         const updatedOrder = {
           ...(existingOrder || {}),
           id: orderId,
@@ -4476,8 +4632,9 @@ const server = http.createServer(async (req, res) => {
           status: statusToPersist,
           normalizedStatusKey: normStatus.key,
           statusUpdatedAt: nowIso,
-          ...(courier ? { courier } : {}),
-          ...(trackingNumber ? { trackingNumber } : {})
+          ...(courier ? { courier, courierName: courier } : {}),
+          ...(trackingNumber ? { trackingNumber } : {}),
+          ...(cancelReason ? { cancelReason } : {})
         };
         delete updatedOrder._docId;
         delete updatedOrder._docName;
@@ -4494,8 +4651,9 @@ const server = http.createServer(async (req, res) => {
           statusUpdatedAt: nowIso,
           ...(targetUid ? { uid: targetUid } : {}),
           ...(targetPhone ? { customerPhone: targetPhone, verifiedPhone: targetPhone } : {}),
-          ...(courier ? { courier } : {}),
-          ...(trackingNumber ? { trackingNumber } : {})
+          ...(courier ? { courier, courierName: courier } : {}),
+          ...(trackingNumber ? { trackingNumber } : {}),
+          ...(cancelReason ? { cancelReason } : {})
         };
         const [fsRes] = await Promise.all([
           nutrolixCore.firestorePatchBothDbs(`orders/${orderId}`, patchPayload),
@@ -4524,6 +4682,14 @@ const server = http.createServer(async (req, res) => {
           } catch (_) {}
         }
 
+        const whatsappAutoResult = await triggerAutoWhatsappForOrder(updatedOrder, statusToPersist, {
+          customerPhone: targetPhone,
+          courier: updatedOrder.courier || courier,
+          trackingNumber: updatedOrder.trackingNumber || trackingNumber,
+          reason: cancelReason,
+          statusLabel: copy ? copy.statusLabel : statusToPersist
+        }).catch(() => ({ sent: false }));
+
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({
           success: true,
@@ -4532,6 +4698,7 @@ const server = http.createServer(async (req, res) => {
           notificationSent: Boolean(logResult && !logResult.deduplicated),
           deduplicated: Boolean(logResult && logResult.deduplicated),
           pushDelivery: logResult ? logResult.deliveryStatus : [],
+          whatsappAuto: whatsappAutoResult,
           notificationCopy: copy
         }));
       } catch (err) {
@@ -5107,6 +5274,10 @@ const server = http.createServer(async (req, res) => {
                 orderSource: confirmedOrder.orderSource || 'Website'
               }).then(() => {
                 markAdminOrderNotified(confirmedOrder.orderId);
+              }),
+              triggerAutoWhatsappForOrder(confirmedOrder, 'Order Confirmed', {
+                customerPhone: customerSync.extractOrderPhone(confirmedOrder),
+                amount: confirmedOrder.grandTotal || Number(amount) || 0
               })
             ]);
           }
@@ -7015,9 +7186,12 @@ const server = http.createServer(async (req, res) => {
           if (!/^[A-Za-z0-9_-]{1,64}$/.test(cleanId)) continue;
           const row = src.orderCosts[k];
           if (!row || typeof row !== 'object') continue;
+          const legacyCombined = clampMoney((Number(row.foodCost) || 0) + (Number(row.deliveryCharge) || 0));
+          const unifiedExpense = row.expense !== undefined ? clampMoney(row.expense) : legacyCombined;
           outCosts[cleanId] = {
-            foodCost: clampMoney(row.foodCost),
-            deliveryCharge: clampMoney(row.deliveryCharge),
+            expense: unifiedExpense,
+            foodCost: unifiedExpense,
+            deliveryCharge: 0,
             updatedAt: String(row.updatedAt || src.updatedAt || new Date().toISOString()).slice(0, 40)
           };
         }
@@ -7091,10 +7265,19 @@ const server = http.createServer(async (req, res) => {
               res.end(JSON.stringify({ success: false, error: 'Valid orderId is required.' }));
               return;
             }
-            const existingRow = next.orderCosts[cleanId] || { foodCost: 0, deliveryCharge: 0 };
+            const existingRow = next.orderCosts[cleanId] || { expense: 0, foodCost: 0, deliveryCharge: 0 };
+            let nextExpense = existingRow.expense;
+            if (payload.expense !== undefined) {
+              nextExpense = clampMoney(payload.expense);
+            } else if (payload.foodCost !== undefined || payload.deliveryCharge !== undefined) {
+              const fc = payload.foodCost !== undefined ? clampMoney(payload.foodCost) : (existingRow.foodCost || 0);
+              const dc = payload.deliveryCharge !== undefined ? clampMoney(payload.deliveryCharge) : (existingRow.deliveryCharge || 0);
+              nextExpense = clampMoney(fc + dc);
+            }
             next.orderCosts[cleanId] = {
-              foodCost: payload.foodCost !== undefined ? clampMoney(payload.foodCost) : existingRow.foodCost,
-              deliveryCharge: payload.deliveryCharge !== undefined ? clampMoney(payload.deliveryCharge) : existingRow.deliveryCharge,
+              expense: nextExpense,
+              foodCost: nextExpense,
+              deliveryCharge: 0,
               updatedAt: nowIso
             };
           } else if (payload && payload.action === 'addInvestment') {
@@ -7142,6 +7325,159 @@ const server = http.createServer(async (req, res) => {
         } catch (err) {
           res.writeHead(err.statusCode || 400, ledgerHeaders);
           res.end(JSON.stringify({ success: false, error: err.message || 'Unable to save payment ledger.' }));
+        }
+      });
+      return;
+    }
+  }
+
+  // Admin Fast2SMS Automatic WhatsApp Order Updates Configuration & Test Endpoint
+  if (reqPath === '/api/admin/whatsapp-automation' || reqPath === '/api/admin/whatsapp-automation/test') {
+    const isTestReq = reqPath.endsWith('/test');
+    const waFile = path.join(PUBLIC_DIR, 'data', 'whatsapp_automation.json');
+    const reqOrigin = String(req.headers.origin || '').trim();
+    const allowedOrigin = (
+      reqOrigin === 'https://nutrolix.in' ||
+      reqOrigin === 'https://www.nutrolix.in' ||
+      reqOrigin === 'https://nutrolixweb.vercel.app' ||
+      reqOrigin === 'https://appassets.androidplatform.net' ||
+      reqOrigin === 'https://localhost' ||
+      reqOrigin === 'capacitor://localhost' ||
+      reqOrigin === 'null' ||
+      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(reqOrigin) ||
+      /^https:\/\/[a-z0-9-]+\.run\.app$/i.test(reqOrigin) ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)
+    ) ? reqOrigin : 'https://nutrolix.in';
+    try { res.removeHeader('Access-Control-Allow-Origin'); } catch (_) {}
+    const waHeaders = {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': allowedOrigin,
+      'Vary': 'Origin',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    };
+
+    const verifyWaAdmin = async () => {
+      const headerAdminToken = req.headers['x-nutrolix-admin-token'] || '';
+      const authHeader = req.headers['authorization'] || '';
+      let authorizedAdmin = nutrolixCore.verifyAdminSessionToken(headerAdminToken || authHeader);
+      if (!authorizedAdmin && authHeader) {
+        const decodedUser = await nutrolixCore.verifyFirebaseIdToken(authHeader, __dirname);
+        if (decodedUser && decodedUser.uid) {
+          if (decodedUser.email === 'nutrolix.in@gmail.com') {
+            authorizedAdmin = { email: decodedUser.email, role: 'ADMIN' };
+          } else {
+            const adminDoc = await nutrolixCore.firestoreGetFirstAvailable(`admins/${decodedUser.uid}`);
+            if (adminDoc && (adminDoc.role === 'admin' || adminDoc.isAdmin === true)) {
+              authorizedAdmin = { email: decodedUser.email || decodedUser.uid, role: 'ADMIN' };
+            }
+          }
+        }
+      }
+      return authorizedAdmin;
+    };
+
+    if (req.method === 'GET' && !isTestReq) {
+      try {
+        const authorizedAdmin = await verifyWaAdmin();
+        if (!authorizedAdmin) {
+          res.writeHead(401, waHeaders);
+          res.end(JSON.stringify({ success: false, error: 'Admin authorization required.' }));
+          return;
+        }
+        const settings = await getLiveWhatsappAutomationSettings(true);
+        res.writeHead(200, waHeaders);
+        res.end(JSON.stringify({
+          success: true,
+          settings,
+          stages: fast2smsWhatsapp.WHATSAPP_STAGE_DEFINITIONS,
+          apiKeyConfigured: Boolean(String(process.env.FAST2SMS_API_KEY || '').trim()),
+          zipyPostStatus: (() => {
+            const zp = zipyPostAdapter.getZipyPostConfig();
+            return {
+              configured: Boolean(zp.configured),
+              hasApiKey: Boolean(zp.hasApiKey),
+              hasBaseUrl: Boolean(zp.hasBaseUrl),
+              widgetEnabled: Boolean(zp.widgetEnabled),
+              widgetId: String(zp.widgetId || '')
+            };
+          })(),
+          recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs()
+        }));
+      } catch (err) {
+        res.writeHead(500, waHeaders);
+        res.end(JSON.stringify({ success: false, error: err.message || 'Unable to load WhatsApp automation settings.' }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST') {
+      let body = '';
+      req.on('data', chunk => {
+        if (body.length < 256000) body += chunk;
+      });
+      req.on('end', async () => {
+        try {
+          const authorizedAdmin = await verifyWaAdmin();
+          if (!authorizedAdmin) {
+            res.writeHead(401, waHeaders);
+            res.end(JSON.stringify({ success: false, error: 'Admin authorization required.' }));
+            return;
+          }
+          const payload = JSON.parse(body || '{}');
+
+          if (isTestReq) {
+            const testMobile = fast2smsWhatsapp.cleanIndianMobile(payload.mobile || payload.phone || '');
+            const stageKey = String(payload.stageKey || '').trim();
+            if (!testMobile) {
+              res.writeHead(400, waHeaders);
+              res.end(JSON.stringify({ success: false, error: 'Enter a valid 10-digit Indian WhatsApp mobile number.' }));
+              return;
+            }
+            const savedSettings = await getLiveWhatsappAutomationSettings(true);
+            const effectiveSettings = payload.settings
+              ? fast2smsWhatsapp.normalizeWhatsappAutomationSettings(payload.settings, savedSettings)
+              : savedSettings;
+            const sampleOrder = {
+              id: 'NUT-TEST-101',
+              orderId: 'NUT-TEST-101',
+              customerName: 'Nutrolix Test',
+              grandTotal: 499,
+              paymentMethod: 'Online Payment',
+              status: stageKey,
+              courier: 'ZipyPost Express',
+              trackingNumber: 'ZP123456789IN',
+              cancelReason: 'Test cancellation preview',
+              items: [{ title: 'High Protein Atta 1kg', quantity: 1 }]
+            };
+            const testResult = await fast2smsWhatsapp.dispatchAutoWhatsappOrderUpdate({
+              settings: effectiveSettings,
+              order: sampleOrder,
+              stageOverride: stageKey,
+              isTest: true,
+              testMobile
+            });
+            res.writeHead(testResult.sent ? 200 : 400, waHeaders);
+            res.end(JSON.stringify({
+              success: Boolean(testResult.sent),
+              result: testResult,
+              recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs()
+            }));
+            return;
+          }
+
+          const prev = await getLiveWhatsappAutomationSettings(true);
+          const normalized = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(payload.settings || payload, prev);
+          await writeCatalogDocAndLocal('whatsapp_automation', waFile, normalized);
+          res.writeHead(200, waHeaders);
+          res.end(JSON.stringify({
+            success: true,
+            settings: normalized,
+            apiKeyConfigured: Boolean(String(process.env.FAST2SMS_API_KEY || '').trim()),
+            recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs()
+          }));
+        } catch (err) {
+          res.writeHead(400, waHeaders);
+          res.end(JSON.stringify({ success: false, error: err.message || 'Unable to process WhatsApp automation request.' }));
         }
       });
       return;
@@ -7639,6 +7975,20 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // White-Label Branded Shipment Tracking Routes: /track, /track/<ORDER_ID_OR_AWB>, /tracking
+  if (reqPath === '/track' || reqPath === '/track.html' || reqPath === '/tracking' || reqPath.startsWith('/track/') || reqPath.startsWith('/tracking/')) {
+    const htmlFile = path.join(PUBLIC_DIR, 'track.html');
+    const seoSettings = await getLiveSeoSettings();
+    serveEnhancedHtml(htmlFile, {
+      title: 'Track Your Order – Nutrolix | Live Shipment Tracking',
+      robots: 'noindex, nofollow',
+      canonicalUrl: `${nutrolixSeo.SITE_ORIGIN}/track`,
+      seoSettings,
+      rewriteNestedPaths: reqPath.startsWith('/track/') || reqPath.startsWith('/tracking/')
+    }, { 'X-Robots-Tag': 'noindex, nofollow' });
+    return;
+  }
+
   // Known Private / Transactional Routes (strictly noindex, nofollow)
   const PRIVATE_HTML_ROUTE_MAP = {
     '/admin': 'admin.html',
@@ -7648,8 +7998,6 @@ const server = http.createServer(async (req, res) => {
     '/checkout': 'cart.html',
     '/orders': 'orders.html',
     '/orders.html': 'orders.html',
-    '/track': 'orders.html',
-    '/tracking': 'orders.html',
     '/account': 'account.html',
     '/account.html': 'account.html',
     '/wishlist': 'account.html',
