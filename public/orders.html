@@ -25,6 +25,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
   <script defer src="/assets/pwa-install.js"></script>
   <script defer src="assets/nutrolix-analytics.js"></script>
+  <script src="assets/live-tracking-graphic.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   
@@ -373,63 +374,8 @@
               </div>
             </div>
             
-            <div id="deliveryStepperContainer" class="relative">
-              <div class="hidden sm:block absolute top-5 left-6 right-6 h-1 bg-slate-200 -z-0">
-                <div id="stepperProgressBar" class="h-full bg-emerald-600 transition-all duration-500" style="width: 0%;"></div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-5 gap-3 relative z-10 text-xs font-bold">
-                <div class="flex sm:flex-col items-center sm:text-center space-x-3 sm:space-x-0" id="stepNode-1">
-                  <div class="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0 shadow">
-                    <i class="fa-solid fa-receipt"></i>
-                  </div>
-                  <div class="sm:mt-2">
-                    <p class="font-extrabold text-slate-900">Confirmed</p>
-                    <p class="text-[10px] text-slate-400">Order Confirmed</p>
-                  </div>
-                </div>
-
-                <div class="flex sm:flex-col items-center sm:text-center space-x-3 sm:space-x-0" id="stepNode-2">
-                  <div class="w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0">
-                    <i class="fa-solid fa-kitchen-set"></i>
-                  </div>
-                  <div class="sm:mt-2">
-                    <p class="font-extrabold text-slate-700">Processing</p>
-                    <p class="text-[10px] text-slate-400">Preparing Order</p>
-                  </div>
-                </div>
-
-                <div class="flex sm:flex-col items-center sm:text-center space-x-3 sm:space-x-0" id="stepNode-3">
-                  <div class="w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0">
-                    <i class="fa-solid fa-truck-fast"></i>
-                  </div>
-                  <div class="sm:mt-2">
-                    <p class="font-extrabold text-slate-700">In Transit</p>
-                    <p class="text-[10px] text-slate-400">Shipped &amp; On the Way</p>
-                  </div>
-                </div>
-
-                <div class="flex sm:flex-col items-center sm:text-center space-x-3 sm:space-x-0" id="stepNode-4">
-                  <div class="w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0">
-                    <i class="fa-solid fa-motorcycle"></i>
-                  </div>
-                  <div class="sm:mt-2">
-                    <p class="font-extrabold text-slate-700">Out for Delivery</p>
-                    <p class="text-[10px] text-slate-400">Arriving Today</p>
-                  </div>
-                </div>
-
-                <div class="flex sm:flex-col items-center sm:text-center space-x-3 sm:space-x-0" id="stepNode-5">
-                  <div class="w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0">
-                    <i class="fa-solid fa-house-chimney-user"></i>
-                  </div>
-                  <div class="sm:mt-2">
-                    <p class="font-extrabold text-slate-700">Delivered</p>
-                    <p class="text-[10px] text-slate-400">Completed</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <!-- Real-Time Animated Shipment Tracking Graphic -->
+            <div id="orderLiveTrackingGraphic"></div>
           </div>
 
           <!-- Automatic Real-Time Courier Tracking Card (Zero AWB Input Needed from Customer) -->
@@ -1044,14 +990,15 @@
       const cancelNotice = document.getElementById('cancelledStatusNotice');
       const failNotice = document.getElementById('deliveryFailedStatusNotice');
       const failReasonEl = document.getElementById('deliveryFailedReasonText');
-      const stepperBox = document.getElementById('deliveryStepperContainer');
+      const graphicBox = document.getElementById('orderLiveTrackingGraphic');
       const isCancelledSt = sLower.includes('cancel') || sLower.includes('reject');
-      const isFailedSt = sLower.includes('delivery fail') || sLower.includes('delivery_fail') || sLower.includes('undeliver') || sLower.includes('ndr') || /\brto\b/.test(sLower);
+      const isRtoSt = /\brto\b/.test(sLower) || sLower.includes('return to origin');
+      const isFailedSt = sLower.includes('delivery fail') || sLower.includes('delivery_fail') || sLower.includes('undeliver') || sLower.includes('ndr') || isRtoSt;
 
       if (isCancelledSt) {
         if (cancelNotice) cancelNotice.classList.remove('hidden');
         if (failNotice) failNotice.classList.add('hidden');
-        if (stepperBox) stepperBox.classList.add('opacity-40');
+        if (graphicBox) graphicBox.classList.add('opacity-60');
       } else if (isFailedSt) {
         if (cancelNotice) cancelNotice.classList.add('hidden');
         if (failNotice) failNotice.classList.remove('hidden');
@@ -1060,31 +1007,42 @@
             ? `${order.deliveryFailReason}. Tap WhatsApp Support below if you need help rescheduling delivery.`
             : 'Our courier partner could not complete delivery. Tap WhatsApp Support below to reschedule or confirm your address.';
         }
-        if (stepperBox) stepperBox.classList.remove('opacity-40');
+        if (graphicBox) graphicBox.classList.remove('opacity-60');
       } else {
         if (cancelNotice) cancelNotice.classList.add('hidden');
         if (failNotice) failNotice.classList.add('hidden');
-        if (stepperBox) stepperBox.classList.remove('opacity-40');
+        if (graphicBox) graphicBox.classList.remove('opacity-60');
       }
 
-      let stepLevel = 1;
-      if (isFailedSt) stepLevel = 4;
-      else if (sLower.includes('process') || sLower.includes('prepar')) stepLevel = 2;
-      else if (sLower.includes('pack') || sLower.includes('ready') || sLower.includes('dispatch') || sLower.includes('ship') || sLower.includes('transit')) stepLevel = 3;
-      else if (sLower.includes('out for delivery') || sLower.includes('out_for_delivery') || sLower === 'ofd') stepLevel = 4;
-      else if (sLower.includes('deliver') || sLower.includes('complete')) stepLevel = 5;
-
-      document.getElementById('stepperProgressBar').style.width = ((stepLevel - 1) * 25) + '%';
-      for (let i = 1; i <= 5; i++) {
-        const node = document.getElementById(`stepNode-${i}`);
-        if (!node) continue;
-        const iconContainer = node.querySelector('div');
-        iconContainer.className = (i <= stepLevel && !isCancelledSt)
-          ? (isFailedSt && i === 4
-              ? 'w-10 h-10 rounded-full bg-rose-600 text-white flex items-center justify-center text-sm shrink-0 shadow'
-              : 'w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0 shadow')
-          : 'w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0';
-      }
+      const renderOrderGraphic = (liveShipment) => {
+        if (!graphicBox || !window.NutrolixLiveTrackingGraphic) return;
+        const shObj = liveShipment || {};
+        const effStatus = (shObj.liveCourierConnected && shObj.currentStatus) ? shObj.currentStatus : status;
+        const effLower = String(effStatus || '').toLowerCase();
+        const effStage = String(shObj.liveStage || '').toLowerCase();
+        const effRto = isRtoSt || /\brto\b/.test(effLower) || effLower.includes('return to origin');
+        const effFail = isFailedSt || effStage === 'delivery_failed' || effLower.includes('delivery fail') || effLower.includes('undeliver') || effLower.includes('ndr');
+        window.NutrolixLiveTrackingGraphic.render(graphicBox, {
+          order: order,
+          shipment: shObj,
+          status: effStatus,
+          isCancelled: isCancelledSt,
+          isRto: effRto,
+          isDeliveryFailed: effFail,
+          onViewDetails: () => {
+            const inlineCard = document.getElementById('inlineLiveTrackingCard');
+            if (inlineCard) {
+              inlineCard.classList.remove('hidden');
+              window.NutrolixLiveTrackingGraphic.highlightAndScrollTo(inlineCard);
+            } else {
+              const trackBtnEl = document.getElementById('btnOpenLiveCourierTrack');
+              if (trackBtnEl && trackBtnEl.href) window.location.href = trackBtnEl.href;
+            }
+          }
+        });
+      };
+      window.__renderActiveOrderGraphic = renderOrderGraphic;
+      renderOrderGraphic(null);
 
       const ordIdText = order.id || order.orderId;
       window.__activeTrackedOrderObj = order;
@@ -1398,7 +1356,7 @@
           card.classList.remove('hidden');
         }
 
-        // Sync top status badge, Delivery Failed banner & 5-step stepper automatically from live courier status
+        // Sync top status badge, Delivery Failed banner & Real-Time Animated Tracking Graphic automatically
         if (sh.liveCourierConnected && (sh.liveStage || sh.currentStatus)) {
           const liveStage = String(sh.liveStage || '').toLowerCase();
           const liveLower = String(sh.currentStatus || '').toLowerCase();
@@ -1432,21 +1390,10 @@
                 ? `${reasonTxt}. Tap WhatsApp Support below if you need help rescheduling delivery.`
                 : 'Our courier partner could not complete delivery. Tap WhatsApp Support below to reschedule or confirm your address.';
             }
-            const barEl = document.getElementById('stepperProgressBar');
-            if (barEl) barEl.style.width = ((liveStep - 1) * 25) + '%';
-            for (let i = 1; i <= 5; i++) {
-              const node = document.getElementById(`stepNode-${i}`);
-              if (!node) continue;
-              const iconContainer = node.querySelector('div');
-              if (iconContainer) {
-                iconContainer.className = i <= liveStep
-                  ? (isLiveFailed && i === 4
-                      ? 'w-10 h-10 rounded-full bg-rose-600 text-white flex items-center justify-center text-sm shrink-0 shadow'
-                      : 'w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0 shadow')
-                  : 'w-10 h-10 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-sm shrink-0';
-              }
-            }
           }
+        }
+        if (typeof window.__renderActiveOrderGraphic === 'function') {
+          window.__renderActiveOrderGraphic(sh);
         }
 
         window.__inlineTrackedAwbValue = finalAwb;

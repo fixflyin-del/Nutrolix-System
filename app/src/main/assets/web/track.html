@@ -43,6 +43,7 @@
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
     body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #F8FAFC; color: #0F172A; }
   </style>
+  <script src="/assets/live-tracking-graphic.js" onerror="var s=document.createElement('script');s.src='assets/live-tracking-graphic.js';document.head.appendChild(s);"></script>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -121,8 +122,8 @@
             </div>
           </div>
 
-          <!-- 5-Step Progress Stepper -->
-          <div id="resProgressStepper" class="grid grid-cols-5 gap-1.5 sm:gap-3 pt-1"></div>
+          <!-- Real-Time Animated Shipment Tracking Graphic -->
+          <div id="resLiveTrackingGraphic"></div>
 
           <!-- Live Origin -> Destination Route Strip (Shown when courier reports route) -->
           <div id="resRouteStrip" class="hidden rounded-2xl bg-emerald-50/70 border border-emerald-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -165,7 +166,7 @@
       </div>
 
       <!-- Real-Time Hub-by-Hub Courier Scan History -->
-      <div class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+      <div id="resTimelineCard" class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <h2 class="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
             <i class="fa-solid fa-route text-emerald-700"></i>
@@ -444,29 +445,24 @@
             : 'Courier could not complete delivery on this attempt. Tap WhatsApp Support below to reschedule.';
         }
 
-        const stepperEl = document.getElementById('resProgressStepper');
-        stepperEl.classList.toggle('hidden', isCancelled);
-        if (!isCancelled) {
-          const activeStage = isRto ? 2 : (isDeliveryFailed ? 3 : stepIdx);
-          stepperEl.innerHTML = STEP_DEFS.map((st, idx) => {
-            const done = idx <= activeStage;
-            const current = idx === activeStage;
-            const label = (isRto && idx === 4) ? 'Returning' : ((isDeliveryFailed && idx === 3) ? 'Attempt Failed' : st.label);
-            return `
-              <div class="flex flex-col items-center text-center gap-1.5">
-                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center text-sm transition ${
-                  done
-                    ? (current
-                        ? (isDeliveryFailed ? 'bg-rose-600 text-white shadow-md ring-4 ring-rose-100' : (isRto ? 'bg-amber-600 text-white shadow-md ring-4 ring-amber-100' : 'bg-emerald-700 text-white shadow-md ring-4 ring-emerald-100'))
-                        : 'bg-emerald-100 text-emerald-800')
-                    : 'bg-slate-100 text-slate-400'
-                }">
-                  <i class="fa-solid ${st.icon}"></i>
-                </div>
-                <span class="text-[10px] sm:text-xs font-extrabold leading-tight ${done ? 'text-slate-900' : 'text-slate-400'}">${label}</span>
-              </div>
-            `;
-          }).join('');
+        const graphicEl = document.getElementById('resLiveTrackingGraphic');
+        if (graphicEl) {
+          graphicEl.classList.toggle('hidden', isCancelled);
+          if (!isCancelled && window.NutrolixLiveTrackingGraphic) {
+            window.NutrolixLiveTrackingGraphic.render(graphicEl, {
+              order: order,
+              shipment: shipment,
+              status: status,
+              stepIdx: isRto ? 2 : (isDeliveryFailed ? 3 : stepIdx),
+              isCancelled: isCancelled,
+              isRto: isRto,
+              isDeliveryFailed: isDeliveryFailed,
+              onViewDetails: function () {
+                const target = document.getElementById('resTimelineCard');
+                window.NutrolixLiveTrackingGraphic.highlightAndScrollTo(target);
+              }
+            });
+          }
         }
 
         // Origin -> Destination live route bar
