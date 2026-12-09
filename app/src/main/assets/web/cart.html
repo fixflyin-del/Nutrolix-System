@@ -555,8 +555,11 @@
                     <i class="fa-solid fa-money-bill-wave"></i>
                   </span>
                   <div class="min-w-0">
-                    <span class="block text-slate-700 font-bold text-xs leading-tight truncate">Cash on Delivery</span>
-                    <span class="block text-[10px] text-slate-500 font-medium truncate">Pay on delivery • No extra charges</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="block text-slate-700 font-bold text-xs leading-tight truncate">Cash on Delivery</span>
+                      <span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-black uppercase tracking-wide">+2% COD Cost</span>
+                    </div>
+                    <span class="block text-[10px] text-slate-500 font-medium truncate">Pay on delivery • Extra 2% COD Cost applies</span>
                   </div>
                 </div>
                 <span id="codPayRadioDot" class="w-4 h-4 rounded-full border-2 border-slate-300 bg-white text-white flex items-center justify-center shrink-0 text-[9px] transition">
@@ -609,6 +612,13 @@
                 <i class="fa-solid fa-circle-info text-[11px] text-slate-400" title="Free above ₹499"></i>
               </span>
               <span id="summaryShipping" class="font-bold text-emerald-600">FREE</span>
+            </div>
+            <div id="codCostSummaryRow" class="hidden flex justify-between text-amber-700">
+              <span class="flex items-center space-x-1">
+                <span>COD Cost (2%)</span>
+                <i class="fa-solid fa-circle-info text-[11px] text-amber-500" title="Extra 2% Cash on Delivery handling charge. Pay Online for ₹0 extra fee."></i>
+              </span>
+              <span id="summaryCodCost" class="font-bold">+₹0</span>
             </div>
             <div class="flex justify-between text-xs text-slate-400">
               <span>Taxes (GST 5% included)</span>
@@ -885,16 +895,22 @@
       if (hintEl) {
         if (isOnline) {
           hintEl.className = 'text-[10px] font-bold text-emerald-700 bg-emerald-50/80 border border-emerald-100 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
-          hintEl.innerHTML = '<i class="fa-solid fa-bolt text-emerald-600"></i><span>Fastest checkout — pay in seconds via UPI, GPay, PhonePe, or Card.</span>';
+          hintEl.innerHTML = '<i class="fa-solid fa-bolt text-emerald-600"></i><span>Fastest checkout — ₹0 extra charge via UPI, GPay, PhonePe, or Card.</span>';
         } else {
-          hintEl.className = 'text-[10px] font-semibold text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
-          hintEl.innerHTML = '<i class="fa-solid fa-circle-info text-emerald-600"></i><span>Tip: Pay online via UPI for instant confirmation &amp; priority dispatch.</span>';
+          const previewCodCost = Number(window.__latestCodCost || 0);
+          hintEl.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
+          hintEl.innerHTML = previewCodCost > 0
+            ? `<i class="fa-solid fa-circle-info text-amber-600"></i><span>2% COD Cost (+₹${previewCodCost}) applies on Cash on Delivery. Pay Online via UPI to save ₹${previewCodCost}!</span>`
+            : '<i class="fa-solid fa-circle-info text-amber-600"></i><span>Extra 2% COD Cost applies on Cash on Delivery. Pay Online via UPI for ₹0 extra fee!</span>';
         }
       }
       if (placeBtn && !placeBtn.disabled) {
         placeBtn.innerHTML = isOnline
           ? '<i class="fa-solid fa-bolt text-sm"></i><span>Pay Online &amp; Place Order</span>'
           : '<i class="fa-solid fa-lock text-sm"></i><span>Confirm &amp; Place COD Order</span>';
+      }
+      if (typeof renderSummary === 'function' && Array.isArray(cart)) {
+        try { renderSummary(); } catch (_) {}
       }
     };
     window.applyLivePaymentMethodSettings = function() {
@@ -1618,7 +1634,31 @@
 
       const isFreeShipping = subtotal >= settings.freeDeliveryThreshold;
       const shipping = (subtotal === 0 || isFreeShipping) ? 0 : settings.deliveryFee;
-      const grandTotal = Math.max(0, subtotal - bd.totalDiscount + shipping);
+      const basePayable = Math.max(0, subtotal - bd.totalDiscount + shipping);
+      const selectedPm = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'PayU Online Payment';
+      const isCodSelected = (selectedPm.toLowerCase().includes('cod') || selectedPm.toLowerCase().includes('cash')) && !selectedPm.toLowerCase().includes('payu') && !selectedPm.toLowerCase().includes('online');
+      const codCost = (isCodSelected && basePayable > 0) ? Math.round(basePayable * 0.02) : 0;
+      window.__latestCodCost = codCost;
+
+      const codRow = document.getElementById('codCostSummaryRow');
+      const codValEl = document.getElementById('summaryCodCost');
+      if (codRow) {
+        if (isCodSelected && codCost > 0) {
+          codRow.classList.remove('hidden');
+          if (codValEl) codValEl.innerText = `+₹${codCost}`;
+        } else {
+          codRow.classList.add('hidden');
+        }
+      }
+      const hintEl = document.getElementById('paymentMethodHint');
+      if (hintEl && isCodSelected) {
+        hintEl.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
+        hintEl.innerHTML = codCost > 0
+          ? `<i class="fa-solid fa-circle-info text-amber-600"></i><span>2% COD Cost (+₹${codCost}) applies on Cash on Delivery. Pay Online via UPI to save ₹${codCost}!</span>`
+          : '<i class="fa-solid fa-circle-info text-amber-600"></i><span>Extra 2% COD Cost applies on Cash on Delivery. Pay Online via UPI for ₹0 extra fee!</span>';
+      }
+
+      const grandTotal = Math.max(0, basePayable + codCost);
       const totalSaved = productDiscount + bd.totalDiscount;
 
       document.getElementById('summaryMrpTotal').innerText = `₹${mrpTotal}`;
@@ -3232,7 +3272,10 @@
       const couponDiscount = couponBd.totalDiscount;
       const foodDiscount = 0;
       const shipping = subtotal >= settings.freeDeliveryThreshold ? 0 : settings.deliveryFee;
-      const grandTotal = Math.max(0, subtotal - couponDiscount + shipping);
+      const basePayable = Math.max(0, subtotal - couponDiscount + shipping);
+      const isCodOrder = (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash')) && !paymentMethod.toLowerCase().includes('payu') && !paymentMethod.toLowerCase().includes('online');
+      const codCost = (isCodOrder && basePayable > 0) ? Math.round(basePayable * 0.02) : 0;
+      const grandTotal = Math.max(0, basePayable + codCost);
 
       const idemInfo = getOrCreateCheckoutIdempotencyKey();
       const generatedOrderId = idemInfo.orderId;
@@ -3295,6 +3338,8 @@
         additionalCouponCode: couponBd.promoCoupon ? couponBd.promoCoupon.code : null,
         appliedCoupons: couponBd.appliedCoupons,
         shipping,
+        codCost,
+        codCostPercent: isCodOrder ? 2 : 0,
         grandTotal,
         total: grandTotal,
         status: 'Order Placed',

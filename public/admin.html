@@ -5203,6 +5203,10 @@
         const discChip = totalDisc > 0
           ? `<span class="text-[10px] font-extrabold text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded-md">Disc -₹${totalDisc}</span>`
           : '';
+        const codCostAmt = Number(order.codCost || 0);
+        const codCostChip = codCostAmt > 0
+          ? `<span class="text-[10px] font-extrabold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md">COD Cost +₹${codCostAmt}</span>`
+          : '';
 
         const isActive = !window.isOrderCompletedOrCancelled(st);
 
@@ -5262,9 +5266,10 @@
 
               <!-- Row 4: Bill Total & Payment Status -->
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
                   <span class="text-base font-black text-slate-900">₹${totalAmt}</span>
                   ${discChip}
+                  ${codCostChip}
                 </div>
                 ${payBadge}
               </div>
@@ -5652,6 +5657,7 @@
         ? 'App'
         : 'Website';
       const invShipping = Number(order.shipping !== undefined ? order.shipping : (order.deliveryFee || 0));
+      const invCodCost = Number(order.codCost || 0);
       const invCouponDisc = Number(order.discount || 0);
       const invFoodDisc = Number(order.foodDiscount || 0);
       const invCouponCode = String(order.couponCode || '').trim();
@@ -5714,6 +5720,12 @@
             <span>Shipping / Delivery:</span>
             <span>${invShipping === 0 ? 'FREE' : `₹${invShipping}`}</span>
           </div>
+          ${invCodCost > 0 ? `
+            <div class="flex justify-between text-amber-700 font-bold">
+              <span>COD Cost (2%):</span>
+              <span>+₹${invCodCost}</span>
+            </div>
+          ` : ''}
           ${invCouponDisc > 0 ? `
             <div class="flex justify-between text-purple-700 font-bold">
               <span>Coupon Discount${invCouponCode ? ` (${invCouponCode})` : ''}:</span>

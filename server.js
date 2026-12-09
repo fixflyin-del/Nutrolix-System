@@ -1136,6 +1136,7 @@ async function validateAndCalculateOrderPricing({
   uid = '',
   orderSource = '',
   platform = '',
+  paymentMethod = '',
   excludeOrderId = ''
 } = {}) {
   const settingsFile = path.join(PUBLIC_DIR, 'data', 'store_settings.json');
@@ -1247,7 +1248,12 @@ async function validateAndCalculateOrderPricing({
   const freeThreshold = Number(settings.freeDeliveryThreshold || settings.freeDeliveryAbove || 499);
   const deliveryFee = Number(settings.deliveryFee !== undefined ? settings.deliveryFee : 49);
   const shipping = (subtotal <= 0 || subtotal >= freeThreshold) ? 0 : deliveryFee;
-  const grandTotal = Math.max(0, Math.round((subtotal - totalDiscount + shipping) * 100) / 100);
+  const basePayable = Math.max(0, Math.round((subtotal - totalDiscount + shipping) * 100) / 100);
+  const pmLower = String(paymentMethod || '').trim().toLowerCase();
+  const isCodPayment = Boolean(pmLower) && (pmLower.includes('cod') || pmLower.includes('cash')) && !pmLower.includes('payu') && !pmLower.includes('online');
+  const codCostPercent = isCodPayment ? 2 : 0;
+  const codCost = (isCodPayment && basePayable > 0) ? Math.round(basePayable * 0.02) : 0;
+  const grandTotal = Math.max(0, Math.round((basePayable + codCost) * 100) / 100);
 
   return {
     subtotal,
@@ -1257,6 +1263,8 @@ async function validateAndCalculateOrderPricing({
     foodDiscount: 0,
     foodOfferType: null,
     shipping,
+    codCost,
+    codCostPercent,
     grandTotal,
     couponCode: combinedCouponCode,
     appliedCoupon: promoCoupon || appCoupon || null,
@@ -4034,6 +4042,7 @@ const server = http.createServer(async (req, res) => {
           subtotal: Number(found.subtotal || found.grandTotal || found.total || 0),
           discount: Number(found.discount || 0),
           shipping: Number(found.shipping || 0),
+          codCost: Number(found.codCost || 0),
           grandTotal: Number(found.grandTotal || found.total || 0),
           items: safeItems,
           customer: {
@@ -4235,6 +4244,7 @@ const server = http.createServer(async (req, res) => {
             uid: order.uid,
             orderSource: order.orderSource,
             platform: order.platform,
+            paymentMethod: order.paymentMethod || '',
             excludeOrderId: order.orderId
           });
           if (!pricing.couponValid) {
@@ -4263,11 +4273,15 @@ const server = http.createServer(async (req, res) => {
             order.couponCode = pricing.couponCode;
             order.appliedCoupons = pricing.appliedCoupons;
             order.shipping = pricing.shipping;
+            order.codCost = pricing.codCost;
+            order.codCostPercent = pricing.codCostPercent;
             order.grandTotal = pricing.grandTotal;
             order.total = pricing.grandTotal;
           } else {
             order.foodDiscount = 0;
             order.foodOfferType = null;
+            order.codCost = 0;
+            order.codCostPercent = 0;
           }
           let orders = safeReadJson(ordersFile, []);
           if (!Array.isArray(orders)) orders = [];
@@ -4650,7 +4664,8 @@ const server = http.createServer(async (req, res) => {
           customerEmail: payload.customerEmail || payload.email || '',
           uid: payload.uid || '',
           orderSource: payload.orderSource || '',
-          platform: payload.platform || ''
+          platform: payload.platform || '',
+          paymentMethod: payload.paymentMethod || ''
         });
         const matchedTargetCoupon = requestedCode === 'APP10'
           ? pricing.appCoupon
@@ -4671,6 +4686,8 @@ const server = http.createServer(async (req, res) => {
           totalDiscount: pricing.discount,
           subtotal: pricing.subtotal,
           shipping: pricing.shipping,
+          codCost: pricing.codCost,
+          codCostPercent: pricing.codCostPercent,
           grandTotal: pricing.grandTotal
         }));
       } catch (err) {
@@ -5187,6 +5204,7 @@ const server = http.createServer(async (req, res) => {
           uid: canonicalUid,
           orderSource: payuOrderSource,
           platform: orderData.platform || (payuOrderSource === 'App' ? 'android_app' : 'web'),
+          paymentMethod: 'PayU Online Payment',
           excludeOrderId: orderId
         });
         if (!pricing.couponValid) {
@@ -5253,6 +5271,8 @@ const server = http.createServer(async (req, res) => {
           appliedCoupons: pricing.appliedCoupons,
           foodOfferType: null,
           shipping: pricing.subtotal > 0 ? pricing.shipping : (Number.isFinite(Number(orderData.shipping)) ? Number(orderData.shipping) : 0),
+          codCost: 0,
+          codCostPercent: 0,
           customerPhone: phone,
           verifiedPhone: phone,
           customerEmail: normalizeEmail(email),

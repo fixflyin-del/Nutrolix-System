@@ -536,6 +536,10 @@
               <span>Shipping Fee:</span>
               <span id="detailShipping" class="font-bold text-emerald-600">FREE</span>
             </div>
+            <div id="detailCodCostRow" class="hidden flex justify-between text-amber-700">
+              <span>COD Cost (2%):</span>
+              <span id="detailCodCost" class="font-bold">+₹0</span>
+            </div>
             <div class="pt-2 border-t border-slate-100 flex justify-between text-sm font-black text-slate-900">
               <span>Grand Total:</span>
               <span id="detailGrandTotal" class="text-emerald-700 text-base">₹0</span>
@@ -1177,6 +1181,17 @@
       document.getElementById('detailSubtotal').textContent = `₹${order.subtotal || order.grandTotal || order.total || 0}`;
       document.getElementById('detailDiscount').textContent = `-₹${order.discount || 0}`;
       document.getElementById('detailShipping').textContent = (order.shipping === 0 || !order.shipping) ? 'FREE' : `₹${order.shipping}`;
+      const detailCodCostNum = Number(order.codCost || 0);
+      const detailCodRow = document.getElementById('detailCodCostRow');
+      const detailCodVal = document.getElementById('detailCodCost');
+      if (detailCodRow) {
+        if (detailCodCostNum > 0) {
+          detailCodRow.classList.remove('hidden');
+          if (detailCodVal) detailCodVal.textContent = `+₹${detailCodCostNum}`;
+        } else {
+          detailCodRow.classList.add('hidden');
+        }
+      }
       document.getElementById('detailGrandTotal').textContent = `₹${order.grandTotal || order.total || 0}`;
 
       const reviewBox = document.getElementById('deliveredReviewPromptBox');
