@@ -21,6 +21,12 @@ function getLiveShipmentSyncDeps() {
     ordersFile: path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json'),
     safeReadJson,
     safeWriteJson,
+    getCachedOrders: () => {
+      const merged = [];
+      if (Array.isArray(LIVE_ORDERS_FEED_CACHE.val)) merged.push(...LIVE_ORDERS_FEED_CACHE.val);
+      if (Array.isArray(ORDERS_MEM_CACHE.val)) merged.push(...ORDERS_MEM_CACHE.val);
+      return merged;
+    },
     invalidateOrdersCaches,
     invalidateUserNotifCache,
     publishLatestOrdersFeed,
@@ -263,7 +269,7 @@ const ORDERS_MEM_CACHE = { val: null, ts: 0 };
 const ORDERS_MEM_TTL_MS = 45 * 1000; // 45s warm cache (invalidated immediately on any order write/status/delete)
 
 const LIVE_ORDERS_FEED_CACHE = { val: null, ts: 0 };
-const LIVE_ORDERS_FEED_TTL_MS = 15 * 1000; // 15s cache for 1-doc admin ring polling feed
+const LIVE_ORDERS_FEED_TTL_MS = 30 * 1000; // 30s cache for 1-doc admin ring polling feed (invalidated instantly on any order write)
 
 const USERS_MEM_CACHE = { val: null, ts: 0 };
 const USERS_MEM_TTL_MS = 120 * 1000; // 2 minutes (invalidated on user save/sync/order create)
@@ -329,6 +335,14 @@ function compactOrderSummary(o) {
     customerName: String(o.customerName || custObj.name || 'Customer'),
     customerPhone: String(o.customerPhone || custObj.phone || ''),
     grandTotal: Number(o.grandTotal ?? o.total ?? o.amount ?? 0),
+    trackingNumber: String(o.trackingNumber || o.awb || '').trim(),
+    courier: String(o.courier || o.courierName || '').trim(),
+    courierName: String(o.courierName || o.courier || '').trim(),
+    deliveryFailReason: String(o.deliveryFailReason || '').trim().slice(0, 120),
+    deliveryFailFingerprint: String(o.deliveryFailFingerprint || '').trim().slice(0, 80),
+    lastCourierScanSummary: String(o.lastCourierScanSummary || '').trim().slice(0, 140),
+    isRto: Boolean(o.isRto),
+    ...(o.whatsappSentStages && typeof o.whatsappSentStages === 'object' ? { whatsappSentStages: o.whatsappSentStages } : {}),
     orderTimeMillis: normTs || Date.now(),
     timestamp: normTs || Date.now(),
     createdAt: o.confirmedAt || o.createdAt || o.orderTime || ''
@@ -3807,16 +3821,28 @@ const server = http.createServer(async (req, res) => {
         return oid === cleanQueryLower || (awb && awb === cleanQueryLower);
       }) || null;
 
-      try {
-        const directLookupId = found ? String(found.orderId || found.id || cleanQuery).trim() : cleanQuery;
-        const fsDoc = await nutrolixCore.firestoreGetFirstAvailable('orders/' + directLookupId);
-        if (fsDoc) {
-          const cleanDoc = { ...fsDoc, id: directLookupId, orderId: directLookupId };
-          delete cleanDoc._docId;
-          delete cleanDoc._docName;
-          found = found ? { ...found, ...cleanDoc } : cleanDoc;
-        }
-      } catch (_) {}
+      // Check warm in-memory orders cache first (0 Firestore reads!) before hitting Firestore
+      if (!found && Array.isArray(ORDERS_MEM_CACHE.val) && (Date.now() - ORDERS_MEM_CACHE.ts) < ORDERS_MEM_TTL_MS) {
+        found = ORDERS_MEM_CACHE.val.find((o) => {
+          const oid = String(o.orderId || o.id || '').trim().toLowerCase();
+          const awb = String(o.trackingNumber || o.awb || '').trim().toLowerCase();
+          return oid === cleanQueryLower || (awb && awb === cleanQueryLower);
+        }) || null;
+      }
+
+      const memCacheWarm = Array.isArray(ORDERS_MEM_CACHE.val) && (Date.now() - ORDERS_MEM_CACHE.ts) < ORDERS_MEM_TTL_MS;
+      if (!found || !memCacheWarm) {
+        try {
+          const directLookupId = found ? String(found.orderId || found.id || cleanQuery).trim() : cleanQuery;
+          const fsDoc = await nutrolixCore.firestoreGetFirstAvailable('orders/' + directLookupId);
+          if (fsDoc) {
+            const cleanDoc = { ...fsDoc, id: directLookupId, orderId: directLookupId };
+            delete cleanDoc._docId;
+            delete cleanDoc._docName;
+            found = found ? { ...found, ...cleanDoc } : cleanDoc;
+          }
+        } catch (_) {}
+      }
 
       if (!found) {
         // Fallback: check live Firestore orders feed for AWB or case-insensitive Order ID
@@ -3930,12 +3956,7 @@ const server = http.createServer(async (req, res) => {
 
       const awbVal = String(found.trackingNumber || found.awb || '').trim();
       const courierVal = String(found.courierName || found.courier || '').trim();
-      const shipmentData = await zipyPostAdapter.fetchZipyPostShipment({
-        awb: awbVal,
-        orderId: resolvedOrderId,
-        customerPhone: rawPhone,
-        courier: courierVal
-      }).catch(() => ({
+      const emptyManualShipment = {
         provider: 'zipypost',
         configured: true,
         liveCourierConnected: false,
@@ -3948,17 +3969,28 @@ const server = http.createServer(async (req, res) => {
         expectedDelivery: '',
         checkpoints: [],
         rtoCheckpoints: []
-      }));
+      };
+
+      // STRICT RULE: Only fetch ZipyPost live courier scans & auto-sync when Admin has entered an AWB number.
+      // Orders without an AWB (ready food / local nearby deliveries) remain 100% Admin-controlled.
+      const shipmentData = awbVal
+        ? await zipyPostAdapter.fetchZipyPostShipment({
+            awb: awbVal,
+            orderId: resolvedOrderId,
+            customerPhone: rawPhone,
+            courier: courierVal
+          }).catch(() => emptyManualShipment)
+        : emptyManualShipment;
 
       const finalAwbVal = String(shipmentData.awb || awbVal || '').trim();
       const finalCourierVal = String(shipmentData.courier || courierVal || '').trim();
-      const liveClassified = shipmentData.liveCourierConnected
+      const liveClassified = (awbVal && shipmentData.liveCourierConnected)
         ? zipyPostAdapter.classifyLiveCourierStage(shipmentData)
         : null;
 
       // Opportunistically auto-sync live courier milestone (Out for Delivery / Delivery Failed / Delivered)
-      // to Firestore + Admin + Push + Fast2SMS WhatsApp in the background with strict deduplication
-      if (shipmentData.liveCourierConnected && liveClassified && liveClassified.stage) {
+      // ONLY for AWB-assigned orders to Firestore + Admin + Push + Fast2SMS WhatsApp with strict deduplication
+      if (awbVal && shipmentData.liveCourierConnected && liveClassified && liveClassified.stage) {
         liveShipmentSync.syncSingleOrderLiveTracking(found, getLiveShipmentSyncDeps(), {
           shipmentData
         }).catch(() => {});
@@ -7359,8 +7391,9 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify({ success: false, error: 'Admin authorization required to view payment ledger.' }));
           return;
         }
-        // Always bypass in-memory TTL cache so Desktop & Android Admin App stay 100% live-synced
-        const stored = await readCatalogDocOrFallback('payment_ledger', ledgerFile, defaultLedger, { forceFresh: true });
+        // Respect server-side memory cache (instantly invalidated on every POST save) to protect Firebase 50k daily read quota; bypass only on explicit ?fresh=1
+        const forceFreshLedger = String((parsedUrl.query && parsedUrl.query.fresh) || '') === '1';
+        const stored = await readCatalogDocOrFallback('payment_ledger', ledgerFile, defaultLedger, { forceFresh: forceFreshLedger });
         const ledger = normalizeLedger(stored);
         res.writeHead(200, ledgerHeaders);
         res.end(JSON.stringify({ success: true, ledger }));
@@ -8297,7 +8330,7 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Nutrolix Web & AI Server active on http://0.0.0.0:${PORT}`);
-    // Automatic background live courier tracker (syncs active AWB orders every 10 min)
+    // Automatic background live courier tracker (syncs active AWB orders every 15 min — quota-safe)
     const runScheduledLiveTrackingSync = () => {
       liveShipmentSync.syncAllActiveAwbOrders(getLiveShipmentSyncDeps(), { force: false })
         .then((sum) => {
@@ -8307,9 +8340,9 @@ if (require.main === module) {
         })
         .catch(() => {});
     };
-    const bootTimer = setTimeout(runScheduledLiveTrackingSync, 45 * 1000);
+    const bootTimer = setTimeout(runScheduledLiveTrackingSync, 60 * 1000);
     if (bootTimer.unref) bootTimer.unref();
-    const pollTimer = setInterval(runScheduledLiveTrackingSync, 10 * 60 * 1000);
+    const pollTimer = setInterval(runScheduledLiveTrackingSync, 15 * 60 * 1000);
     if (pollTimer.unref) pollTimer.unref();
   });
 }

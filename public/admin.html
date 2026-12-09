@@ -5036,20 +5036,26 @@
           cardAccent = 'border-l-amber-500 border-amber-200/80';
           statusPill = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-200"><i class="fa-solid fa-fire-burner text-[9px]"></i>PREPARING</span>';
           primaryActionHtml = `
-            <button onclick="window.advanceOrderStatus('${safeId}', 'In Transit', this)" class="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white font-black text-sm shadow-md shadow-teal-600/20 transition flex items-center justify-center gap-2">
-              <i class="fa-solid fa-truck-fast text-base"></i>
-              <span>Mark In Transit</span>
-              <i class="fa-solid fa-arrow-right text-xs opacity-80"></i>
+            <button onclick="window.advanceOrderStatus('${safeId}', 'Out for Delivery', this)" class="flex-1 min-h-[46px] px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-motorcycle text-xs sm:text-sm"></i>
+              <span>Out for Delivery</span>
+            </button>
+            <button onclick="window.advanceOrderStatus('${safeId}', 'In Transit', this)" class="flex-1 min-h-[46px] px-3 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-md shadow-teal-600/20 transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-truck-fast text-xs sm:text-sm"></i>
+              <span>In Transit (AWB)</span>
             </button>
           `;
         } else if (st === 'Ready') {
           cardAccent = 'border-l-sky-500 border-sky-200/80';
           statusPill = '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-sky-100 text-sky-800 border border-sky-200"><i class="fa-solid fa-bag-shopping text-[9px]"></i>READY</span>';
           primaryActionHtml = `
-            <button onclick="window.advanceOrderStatus('${safeId}', 'In Transit', this)" class="flex-1 min-h-[46px] px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white font-black text-sm shadow-md shadow-teal-600/20 transition flex items-center justify-center gap-2">
-              <i class="fa-solid fa-truck-fast text-base"></i>
-              <span>Mark In Transit</span>
-              <i class="fa-solid fa-arrow-right text-xs opacity-80"></i>
+            <button onclick="window.advanceOrderStatus('${safeId}', 'Out for Delivery', this)" class="flex-1 min-h-[46px] px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-md shadow-indigo-600/20 transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-motorcycle text-xs sm:text-sm"></i>
+              <span>Out for Delivery</span>
+            </button>
+            <button onclick="window.advanceOrderStatus('${safeId}', 'In Transit', this)" class="flex-1 min-h-[46px] px-3 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-md shadow-teal-600/20 transition flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-truck-fast text-xs sm:text-sm"></i>
+              <span>In Transit (AWB)</span>
             </button>
           `;
         } else if (st === 'In Transit') {
@@ -5326,7 +5332,8 @@
       const forceShowAwb = Boolean(opts && opts.forceShowAwb);
       const existingAwb = String((order && order.trackingNumber) || '').trim();
       const existingCourier = String((order && (order.courierName || order.courier)) || '').trim();
-      const shouldShowAwb = forceShowAwb || nextStatus === 'In Transit' || (nextStatus === 'Out for Delivery' && !existingAwb);
+      // Show AWB input ONLY for Courier In Transit dispatch or explicit Edit/Add AWB — local ready food Out for Delivery stays 1-tap manual!
+      const shouldShowAwb = forceShowAwb || nextStatus === 'In Transit';
 
       pendingStatusChangePayload = { orderId, nextStatus, btnEl: btnEl || null, showAwb: shouldShowAwb, isAwbOnly: forceShowAwb };
 
@@ -9393,7 +9400,8 @@
 
     async function fetchPaymentLedgerWithAuth(method, bodyObj, extraOpts = {}) {
       const host = window.NUTROLIX_API_HOST || '';
-      const url = host + '/api/admin/payment-ledger' + (method === 'GET' ? '?fresh=1&t=' + Date.now() : '');
+      const freshQuery = (method === 'GET' && extraOpts && extraOpts.forceFresh) ? '?fresh=1&t=' + Date.now() : '';
+      const url = host + '/api/admin/payment-ledger' + freshQuery;
       const exec = async (forceRefresh) => {
         const headers = await buildPaymentLedgerAuthHeaders(forceRefresh);
         const opts = { method, headers, cache: 'no-store' };
@@ -9476,7 +9484,7 @@
       paymentLedgerFetchInFlight = true;
       if (manualTrigger) setPaymentLedgerStatus('Syncing...', 'saving');
       try {
-        const data = await fetchPaymentLedgerWithAuth('GET');
+        const data = await fetchPaymentLedgerWithAuth('GET', null, { forceFresh: Boolean(manualTrigger) });
         if (data && data.ledger) {
           const remoteCosts = (data.ledger.orderCosts && typeof data.ledger.orderCosts === 'object') ? { ...data.ledger.orderCosts } : {};
           const localCosts = (window.adminPaymentLedger && window.adminPaymentLedger.orderCosts) || {};
@@ -9527,19 +9535,18 @@
       }
     };
 
-    // Automatic real-time live sync between Desktop & Android Admin App
+    // Quota-safe live sync: only refreshes every 30s while Payments tab is actively open (0 idle background reads)
     if (!window.__paymentLedgerLiveInterval) {
       window.__paymentLedgerLiveInterval = setInterval(() => {
         if (document.visibilityState !== 'visible') return;
         const tabEl = document.getElementById('tabContent-payments');
         const isPaymentsOpen = Boolean(tabEl && !tabEl.classList.contains('hidden'));
+        if (!isPaymentsOpen) return;
         const elapsed = Date.now() - lastPaymentLedgerSyncAt;
-        if (isPaymentsOpen && elapsed >= 3800) {
-          window.loadPaymentLedger(false);
-        } else if (!isPaymentsOpen && elapsed >= 15000) {
+        if (elapsed >= 30000) {
           window.loadPaymentLedger(false);
         }
-      }, 4000);
+      }, 15000);
     }
 
     // Also kick off an immediate initial live fetch once defined (fixes boot timing on fast WebViews)
