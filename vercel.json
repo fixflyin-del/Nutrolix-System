@@ -86,6 +86,8 @@
     { "source": "/track/(.*)", "destination": "/track.html" },
     { "source": "/tracking", "destination": "/track.html" },
     { "source": "/tracking/(.*)", "destination": "/track.html" },
+    { "source": "/pay-cod", "destination": "/api/index.js?__page=/pay-cod" },
+    { "source": "/pay-cod/(.*)", "destination": "/api/index.js?__page=/pay-cod/$1" },
     { "source": "/account", "destination": "/account.html" },
     { "source": "/download", "destination": "/download.html" },
     { "source": "/delete-account", "destination": "/delete-account.html" },
@@ -143,7 +145,7 @@
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Access-Control-Allow-Methods", "value": "GET, POST, OPTIONS, PUT, DELETE" },
-        { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization, x-gemini-api-key" }
+        { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization, X-Nutrolix-Admin-Token, x-gemini-api-key" }
       ]
     }
   ]

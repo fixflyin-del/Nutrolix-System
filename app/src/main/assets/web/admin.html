@@ -959,9 +959,9 @@
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <span id="waApiKeyStatusBadge" class="text-[10px] bg-slate-100 text-slate-700 border border-slate-200 font-bold px-2.5 py-1 rounded-full">Checking API Key...</span>
-                <label class="inline-flex items-center gap-2 bg-white border border-emerald-300 rounded-full px-3 py-1 cursor-pointer select-none shadow-2xs">
-                  <input type="checkbox" id="waAutoMasterEnabled" class="w-4 h-4 accent-emerald-600 rounded cursor-pointer">
-                  <span class="text-[11px] font-black text-emerald-900">Auto-Send ON</span>
+                <label id="waAutoMasterPill" class="inline-flex items-center gap-2 bg-white border border-emerald-300 rounded-full px-3 py-1 cursor-pointer select-none shadow-2xs transition">
+                  <input type="checkbox" id="waAutoMasterEnabled" onchange="window.handleWaMasterToggleChange(this)" class="w-4 h-4 accent-emerald-600 rounded cursor-pointer">
+                  <span id="waAutoMasterLabel" class="text-[11px] font-black text-emerald-900">Auto-Send OFF</span>
                 </label>
               </div>
             </div>
@@ -969,12 +969,12 @@
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label class="block text-[11px] font-bold text-slate-700 mb-1">WABA Phone Number ID <span class="text-slate-400 font-normal">(Optional)</span></label>
-                <input type="text" id="waPhoneNumberId" placeholder="e.g. 109283746501928" class="w-full px-3 py-2 text-xs rounded-xl border border-emerald-300 bg-white font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                <input type="text" id="waPhoneNumberId" oninput="window.markWaAutomationDirty()" placeholder="e.g. 109283746501928" class="w-full px-3 py-2 text-xs rounded-xl border border-emerald-300 bg-white font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
                 <span class="text-[10px] text-slate-500 mt-0.5 block">From Fast2SMS WhatsApp Manager (leave blank if default).</span>
               </div>
               <div>
                 <label class="block text-[11px] font-bold text-slate-700 mb-1">Tracking Page Base URL</label>
-                <input type="url" id="waTrackingBaseUrl" value="https://nutrolix.in/track" placeholder="https://nutrolix.in/track" class="w-full px-3 py-2 text-xs rounded-xl border border-emerald-300 bg-white font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                <input type="url" id="waTrackingBaseUrl" oninput="window.markWaAutomationDirty()" value="https://nutrolix.in/track" placeholder="https://nutrolix.in/track" class="w-full px-3 py-2 text-xs rounded-xl border border-emerald-300 bg-white font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
                 <span class="text-[10px] text-slate-500 mt-0.5 block">Used for <code class="font-mono text-emerald-800">{tracking_url}</code> &amp; dynamic CTA button.</span>
               </div>
               <div>
@@ -9161,8 +9161,11 @@
           statusEl.innerText = "✅ Saved & Published Live at " + new Date().toLocaleTimeString();
           statusEl.className = "text-xs font-bold text-emerald-800";
         }
+        if (!silent && typeof window.saveWhatsappAutomationSettings === "function" && document.querySelectorAll('[data-wa-stage-card]').length > 0) {
+          await window.saveWhatsappAutomationSettings({ silent: true });
+        }
         applyStoreSettingsToAdminUI();
-        if (!silent) window.showAdminNotification("✓ Store settings saved & published live!");
+        if (!silent) window.showAdminNotification("✓ Store & WhatsApp settings saved & published live!");
       } catch (err) {
         applyStoreSettingsToAdminUI();
         if (!silent) window.showAdminNotification("Store Settings sync failed: " + err.message, "error");
@@ -9442,6 +9445,7 @@
       window.registerAdminBrowserPush().catch(() => {});
       await window.ensureAdminSessionToken();
       if (typeof window.loadPaymentLedger === 'function') window.loadPaymentLedger(true);
+      if (typeof window.loadWhatsappAutomationSettings === 'function') window.loadWhatsappAutomationSettings(false);
       return true;
     };
 
@@ -9590,8 +9594,9 @@
           sessionStorage.removeItem('nutrolix_admin_session_token');
         } catch (_) {}
       }
+      let adminToken = '';
       if (typeof window.ensureAdminSessionToken === 'function') {
-        const adminToken = await window.ensureAdminSessionToken();
+        adminToken = await window.ensureAdminSessionToken();
         if (adminToken) headers['X-Nutrolix-Admin-Token'] = adminToken;
       }
       try {
@@ -9600,6 +9605,9 @@
           if (idToken) headers['Authorization'] = 'Bearer ' + idToken;
         }
       } catch (_) {}
+      if (!headers['Authorization'] && adminToken) {
+        headers['Authorization'] = 'Bearer ' + adminToken;
+      }
       return headers;
     }
 
@@ -10180,9 +10188,95 @@
       }
     };
 
-    async function fetchWaAutomationWithAuth(endpointPath, method, bodyObj) {
+    const WA_LOCAL_STORAGE_KEY = 'nutrolix_wa_automation_settings_v1';
+    window.__waAutomationDirty = false;
+
+    function readCachedWaSettings() {
+      try {
+        const raw = localStorage.getItem(WA_LOCAL_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function writeCachedWaSettings(settings) {
+      if (!settings || typeof settings !== 'object') return;
+      try {
+        localStorage.setItem(WA_LOCAL_STORAGE_KEY, JSON.stringify(settings));
+      } catch (_) {}
+    }
+
+    function hasConfiguredWaData(settings) {
+      if (!settings || typeof settings !== 'object') return false;
+      if (settings.enabled) return true;
+      if (String(settings.phoneNumberId || '').trim()) return true;
+      const tMap = (settings.templates && typeof settings.templates === 'object') ? settings.templates : {};
+      return Object.values(tMap).some((t) =>
+        t && (Boolean(t.enabled) || Boolean(String(t.messageId || '').trim()) || Boolean(String(t.templateName || '').trim()))
+      );
+    }
+
+    function updateWaMasterTogglePillUI(isOn) {
+      const pill = document.getElementById('waAutoMasterPill');
+      const lbl = document.getElementById('waAutoMasterLabel');
+      if (pill) {
+        pill.className = isOn
+          ? 'inline-flex items-center gap-2 bg-emerald-600 border border-emerald-700 rounded-full px-3 py-1 cursor-pointer select-none shadow-xs transition'
+          : 'inline-flex items-center gap-2 bg-white border border-slate-300 rounded-full px-3 py-1 cursor-pointer select-none shadow-2xs transition';
+      }
+      if (lbl) {
+        lbl.textContent = isOn ? 'Auto-Send ON ✓' : 'Auto-Send OFF';
+        lbl.className = isOn
+          ? 'text-[11px] font-black text-white'
+          : 'text-[11px] font-black text-slate-600';
+      }
+    }
+
+    window.markWaAutomationDirty = function() {
+      window.__waAutomationDirty = true;
+    };
+
+    window.handleWaMasterToggleChange = function(checkboxEl) {
+      const isOn = Boolean(checkboxEl && checkboxEl.checked);
+      updateWaMasterTogglePillUI(isOn);
+      window.__waAutomationDirty = true;
+      // Persist master ON/OFF immediately so it never resets on refresh or tab switch
+      if (document.querySelectorAll('[data-wa-stage-card]').length > 0) {
+        window.saveWhatsappAutomationSettings({ silent: false, triggerLabel: isOn ? 'Auto-Send turned ON' : 'Auto-Send turned OFF' });
+      }
+    };
+
+    window.handleWaStageToggleChange = function(stageKey, checkboxEl) {
+      const isOn = Boolean(checkboxEl && checkboxEl.checked);
+      const card = checkboxEl ? checkboxEl.closest('[data-wa-stage-card]') : null;
+      const lblWrap = checkboxEl ? checkboxEl.closest('label') : null;
+      const lblTxt = lblWrap ? lblWrap.querySelector('[data-wa-toggle-text]') : null;
+      if (lblWrap) {
+        lblWrap.className = isOn
+          ? 'inline-flex items-center gap-1.5 shrink-0 cursor-pointer select-none bg-emerald-600 border border-emerald-700 text-white rounded-full px-2.5 py-1 shadow-2xs transition'
+          : 'inline-flex items-center gap-1.5 shrink-0 cursor-pointer select-none bg-slate-50 border border-slate-200 text-slate-600 rounded-full px-2.5 py-1 transition';
+      }
+      if (lblTxt) {
+        lblTxt.textContent = isOn ? 'ON ✓' : 'OFF';
+      }
+      if (card) {
+        card.classList.toggle('border-emerald-400', isOn);
+        card.classList.toggle('ring-1', isOn);
+        card.classList.toggle('ring-emerald-200', isOn);
+      }
+      window.__waAutomationDirty = true;
+      window.saveWhatsappAutomationSettings({ silent: false, triggerLabel: `${stageKey} ${isOn ? 'ON' : 'OFF'}` });
+    };
+
+    async function fetchWaAutomationWithAuth(endpointPath, method, bodyObj, extraQuery = '') {
       const host = window.NUTROLIX_API_HOST || '';
-      const url = host + endpointPath + (method === 'GET' ? '?t=' + Date.now() : '');
+      const qs = method === 'GET'
+        ? ('?t=' + Date.now() + (extraQuery ? '&' + extraQuery : ''))
+        : '';
+      const url = host + endpointPath + qs;
       const exec = async (forceRefresh) => {
         const headers = await buildPaymentLedgerAuthHeaders(forceRefresh);
         const opts = { method, headers, cache: 'no-store' };
@@ -10235,11 +10329,14 @@
 
     window.renderWhatsappAutomationUI = function() {
       const st = window.__waAutomationState || {};
-      const settings = st.settings || { enabled: false, phoneNumberId: '', trackingBaseUrl: 'https://nutrolix.in/track', templates: {} };
+      const settings = st.settings || readCachedWaSettings() || { enabled: false, phoneNumberId: '', trackingBaseUrl: 'https://nutrolix.in/track', templates: {} };
       const stages = Array.isArray(st.stages) && st.stages.length ? st.stages : DEFAULT_WA_STAGE_DEFS;
 
+      const masterOn = Boolean(settings.enabled);
       const masterEl = document.getElementById('waAutoMasterEnabled');
-      if (masterEl) masterEl.checked = Boolean(settings.enabled);
+      if (masterEl) masterEl.checked = masterOn;
+      updateWaMasterTogglePillUI(masterOn);
+
       const pidEl = document.getElementById('waPhoneNumberId');
       if (pidEl) pidEl.value = settings.phoneNumberId || '';
       const trackEl = document.getElementById('waTrackingBaseUrl');
@@ -10275,48 +10372,71 @@
         const tMap = (settings && settings.templates && typeof settings.templates === 'object') ? settings.templates : {};
         container.innerHTML = stages.map((def) => {
           const tpl = tMap[def.key] || {};
-          const checked = tpl.enabled ? 'checked' : '';
+          const isOn = Boolean(tpl.enabled);
+          const checked = isOn ? 'checked' : '';
           const safeKey = window.escapeAdminHtml(def.key);
-          const safeName = window.escapeAdminHtml(tpl.templateName || '');
-          const safeMsgId = window.escapeAdminHtml(tpl.messageId || '');
+          const rawName = String(tpl.templateName || '').trim();
+          const rawMsgId = String(tpl.messageId || '').trim();
+          const hasSavedFields = Boolean(rawName || rawMsgId);
+          const safeName = window.escapeAdminHtml(rawName);
+          const safeMsgId = window.escapeAdminHtml(rawMsgId);
           const safeVars = window.escapeAdminHtml(tpl.variables !== undefined ? tpl.variables : (def.defaultVariables || ''));
           const safeBtnVar = window.escapeAdminHtml(tpl.buttonVariable !== undefined ? tpl.buttonVariable : (def.defaultButtonVariable || ''));
+          const cardBorderClass = isOn
+            ? 'border-emerald-400 ring-1 ring-emerald-200'
+            : (hasSavedFields ? 'border-emerald-200' : 'border-slate-200');
+          const toggleLabelClass = isOn
+            ? 'inline-flex items-center gap-1.5 shrink-0 cursor-pointer select-none bg-emerald-600 border border-emerald-700 text-white rounded-full px-2.5 py-1 shadow-2xs transition'
+            : 'inline-flex items-center gap-1.5 shrink-0 cursor-pointer select-none bg-slate-50 border border-slate-200 text-slate-600 rounded-full px-2.5 py-1 transition';
+          const savedPill = hasSavedFields
+            ? `<span class="text-[9px] font-black px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">SAVED ✓</span>`
+            : '';
+          const savedSummaryBar = hasSavedFields
+            ? `<div class="flex flex-wrap items-center gap-1.5 text-[10px] bg-emerald-50/90 border border-emerald-200 rounded-xl px-2.5 py-1 text-emerald-900 font-semibold">
+                 <i class="fa-solid fa-circle-check text-emerald-600"></i>
+                 <span>Saved:</span>
+                 ${rawName ? `<span class="font-mono font-bold text-slate-800">${safeName}</span>` : ''}
+                 ${rawName && rawMsgId ? '<span class="text-slate-400">•</span>' : ''}
+                 ${rawMsgId ? `<span class="font-mono font-bold text-emerald-800">ID: ${safeMsgId}</span>` : ''}
+               </div>`
+            : '';
           return `
-            <div class="bg-white border border-emerald-200/90 rounded-2xl p-3.5 space-y-2.5 shadow-2xs" data-wa-stage-card="${safeKey}">
+            <div class="bg-white border ${cardBorderClass} rounded-2xl p-3.5 space-y-2.5 shadow-2xs transition" data-wa-stage-card="${safeKey}">
               <div class="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
                 <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex flex-wrap items-center gap-1.5">
                     <span class="text-xs font-black text-slate-900">${window.escapeAdminHtml(def.label)}</span>
                     <span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">${window.escapeAdminHtml(def.badge || def.key)}</span>
+                    ${savedPill}
                   </div>
                   <p class="text-[10px] text-slate-500 mt-0.5 leading-snug">${window.escapeAdminHtml(def.description || '')}</p>
                 </div>
-                <label class="inline-flex items-center gap-1.5 shrink-0 cursor-pointer select-none bg-slate-50 border border-slate-200 rounded-full px-2.5 py-1">
-                  <input type="checkbox" data-wa-field="enabled" ${checked} class="w-3.5 h-3.5 accent-emerald-600 cursor-pointer">
-                  <span class="text-[10px] font-black text-slate-700">ON</span>
+                <label class="${toggleLabelClass}">
+                  <input type="checkbox" data-wa-field="enabled" ${checked} onchange="window.handleWaStageToggleChange('${safeKey}', this)" class="w-3.5 h-3.5 accent-emerald-600 cursor-pointer">
+                  <span data-wa-toggle-text class="text-[10px] font-black">${isOn ? 'ON ✓' : 'OFF'}</span>
                 </label>
               </div>
-
+              ${savedSummaryBar}
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Template Name</label>
-                  <input type="text" data-wa-field="templateName" value="${safeName}" placeholder="e.g. nutrolix_${safeKey}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                  <input type="text" data-wa-field="templateName" oninput="window.markWaAutomationDirty()" value="${safeName}" placeholder="e.g. nutrolix_${safeKey}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border ${rawName ? 'border-emerald-400 bg-emerald-50/30' : 'border-slate-300 bg-white'} font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
                 </div>
                 <div>
                   <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Template Message ID *</label>
-                  <input type="text" data-wa-field="messageId" value="${safeMsgId}" placeholder="Fast2SMS Message ID" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                  <input type="text" data-wa-field="messageId" oninput="window.markWaAutomationDirty()" value="${safeMsgId}" placeholder="Fast2SMS Message ID" class="w-full px-2.5 py-1.5 text-xs rounded-xl border ${rawMsgId ? 'border-emerald-400 bg-emerald-50/30' : 'border-slate-300 bg-white'} font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
                 </div>
               </div>
 
               <div>
                 <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Body Variables <span class="text-slate-400 font-normal">(pipe | separated)</span></label>
-                <input type="text" data-wa-field="variables" value="${safeVars}" placeholder="${window.escapeAdminHtml(def.defaultVariables || '{customer_name}|{order_id}')}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                <input type="text" data-wa-field="variables" oninput="window.markWaAutomationDirty()" value="${safeVars}" placeholder="${window.escapeAdminHtml(def.defaultVariables || '{customer_name}|{order_id}')}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
               </div>
 
               <div class="flex flex-col sm:flex-row sm:items-end gap-2">
                 <div class="flex-1 min-w-0">
                   <label class="block text-[10px] font-bold text-slate-600 mb-0.5">Button Variable / URL Suffix <span class="text-slate-400 font-normal">(for CTA Button)</span></label>
-                  <input type="text" data-wa-field="buttonVariable" value="${safeBtnVar}" placeholder="e.g. {tracking_slug} or {order_id}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
+                  <input type="text" data-wa-field="buttonVariable" oninput="window.markWaAutomationDirty()" value="${safeBtnVar}" placeholder="e.g. {tracking_slug} or {order_id}" class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-300 font-mono text-slate-900 focus:outline-none focus:border-emerald-600">
                 </div>
                 <button type="button" onclick="window.testWhatsappAutomationStage('${safeKey}', this)" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-emerald-700 text-white font-bold text-[11px] shrink-0 transition cursor-pointer flex items-center justify-center gap-1">
                   <i class="fa-solid fa-paper-plane text-[10px]"></i>
@@ -10329,10 +10449,24 @@
       }
 
       renderWaRecentLogs(st.recentLogs || []);
+
+      const stEl = document.getElementById('waAutomationSaveStatus');
+      if (stEl && settings && settings.updatedAt && !window.__waAutomationDirty) {
+        const savedDate = new Date(settings.updatedAt);
+        const savedLabel = isNaN(savedDate.getTime())
+          ? ''
+          : savedDate.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+        const activeStagesCount = Object.values((settings.templates || {})).filter(t => t && t.enabled && String(t.messageId || '').trim()).length;
+        stEl.textContent = savedLabel
+          ? `✅ Permanently Saved (${savedLabel}) • Master: ${masterOn ? 'ON' : 'OFF'} • ${activeStagesCount} active stage${activeStagesCount === 1 ? '' : 's'}.`
+          : `✅ Permanently Saved • Master: ${masterOn ? 'ON' : 'OFF'} • ${activeStagesCount} active stage${activeStagesCount === 1 ? '' : 's'}.`;
+        stEl.className = 'text-[11px] font-bold text-emerald-800';
+      }
     };
 
     window.collectWhatsappAutomationForm = function() {
-      const templates = {};
+      const existing = (window.__waAutomationState && window.__waAutomationState.settings) || readCachedWaSettings() || {};
+      const templates = (existing.templates && typeof existing.templates === 'object') ? { ...existing.templates } : {};
       document.querySelectorAll('[data-wa-stage-card]').forEach((card) => {
         const key = String(card.getAttribute('data-wa-stage-card') || '').trim();
         if (!key) return;
@@ -10355,41 +10489,92 @@
 
     window.loadWhatsappAutomationSettings = async function(showStatusMsg = false) {
       const stEl = document.getElementById('waAutomationSaveStatus');
+      // Hydrate immediately from cached permanent settings so inputs never appear empty on load
+      const cached = readCachedWaSettings();
+      if (cached && !window.__waAutomationState.settings) {
+        window.__waAutomationState.settings = cached;
+        window.renderWhatsappAutomationUI();
+      }
+      // If user is actively editing unsaved text and this is a silent background refresh, do NOT wipe inputs
+      if (!showStatusMsg && window.__waAutomationDirty && document.querySelectorAll('[data-wa-stage-card]').length > 0) {
+        return;
+      }
       try {
         if (showStatusMsg && stEl) {
-          stEl.textContent = 'Refreshing Fast2SMS WhatsApp automation settings...';
+          stEl.textContent = 'Refreshing Fast2SMS WhatsApp automation settings from server...';
           stEl.className = 'text-[11px] font-bold text-amber-700';
         }
-        const { ok, data } = await fetchWaAutomationWithAuth('/api/admin/whatsapp-automation', 'GET');
+        const { ok, data } = await fetchWaAutomationWithAuth(
+          '/api/admin/whatsapp-automation',
+          'GET',
+          null,
+          showStatusMsg ? 'fresh=1' : ''
+        );
         if (ok && data && data.success) {
+          const serverSettings = data.settings || {};
+          const localCached = readCachedWaSettings();
+          const serverHasData = hasConfiguredWaData(serverSettings);
+          const localHasData = hasConfiguredWaData(localCached);
+          const serverTs = Number(serverSettings.updatedAtMillis || (serverSettings.updatedAt ? Date.parse(serverSettings.updatedAt) : 0)) || 0;
+          const localTs = Number((localCached && (localCached.updatedAtMillis || (localCached.updatedAt ? Date.parse(localCached.updatedAt) : 0))) || 0);
+
+          let chosenSettings = serverSettings;
+          if (!serverHasData && serverTs === 0 && localHasData) {
+            // Never wipe Admin's permanently saved settings with uninitialized empty defaults — re-sync local back to server!
+            chosenSettings = localCached;
+            fetchWaAutomationWithAuth('/api/admin/whatsapp-automation', 'POST', { settings: localCached })
+              .then((res) => {
+                if (res && res.ok && res.data && res.data.success && res.data.settings) {
+                  window.__waAutomationState.settings = res.data.settings;
+                  writeCachedWaSettings(res.data.settings);
+                }
+              })
+              .catch(() => {});
+          } else if (serverHasData || serverTs >= localTs || !localHasData) {
+            chosenSettings = serverSettings;
+            if (serverHasData || serverTs > 0) writeCachedWaSettings(serverSettings);
+          }
+
           window.__waAutomationState = {
-            settings: data.settings,
+            settings: chosenSettings,
             stages: Array.isArray(data.stages) && data.stages.length ? data.stages : DEFAULT_WA_STAGE_DEFS,
             apiKeyConfigured: Boolean(data.apiKeyConfigured),
             zipyPostStatus: data.zipyPostStatus || null,
             recentLogs: Array.isArray(data.recentLogs) ? data.recentLogs : []
           };
+          window.__waAutomationDirty = false;
           window.renderWhatsappAutomationUI();
           if (showStatusMsg && stEl) {
-            stEl.textContent = '✅ WhatsApp automation settings synced from server.';
+            stEl.textContent = '✅ WhatsApp automation settings synced permanently from server.';
             stEl.className = 'text-[11px] font-bold text-emerald-800';
+          }
+        } else {
+          // Ensure stage cards still render from cached settings instead of hanging on "Loading..."
+          if (document.querySelectorAll('[data-wa-stage-card]').length === 0) {
+            window.renderWhatsappAutomationUI();
+          }
+          if (showStatusMsg && stEl) {
+            stEl.textContent = `⚠ ${(data && data.error) || 'Could not refresh from server right now — showing saved local settings.'}`;
+            stEl.className = 'text-[11px] font-bold text-amber-700';
           }
         }
       } catch (err) {
         console.warn('[WhatsApp Automation] Load notice:', err && err.message);
-        if (!window.__waAutomationState.settings) {
+        if (document.querySelectorAll('[data-wa-stage-card]').length === 0) {
           window.renderWhatsappAutomationUI();
         }
       }
     };
 
-    window.saveWhatsappAutomationSettings = async function() {
+    window.saveWhatsappAutomationSettings = async function(opts = {}) {
+      const silent = Boolean(opts && opts.silent);
+      const triggerLabel = String((opts && opts.triggerLabel) || '').trim();
       const btn = document.getElementById('btnSaveWaAutomation');
       const stEl = document.getElementById('waAutomationSaveStatus');
       const payloadSettings = window.collectWhatsappAutomationForm();
       if (btn) btn.disabled = true;
       if (stEl) {
-        stEl.textContent = 'Saving WhatsApp automation settings...';
+        stEl.textContent = triggerLabel ? `Saving (${triggerLabel})...` : 'Saving WhatsApp automation settings permanently...';
         stEl.className = 'text-[11px] font-bold text-amber-700';
       }
       try {
@@ -10397,19 +10582,29 @@
         if (!ok || !data || !data.success) {
           throw new Error((data && data.error) || 'Failed to save WhatsApp automation settings.');
         }
-        window.__waAutomationState.settings = data.settings;
+        const savedSettings = data.settings || payloadSettings;
+        window.__waAutomationState.settings = savedSettings;
         window.__waAutomationState.apiKeyConfigured = Boolean(data.apiKeyConfigured);
         if (Array.isArray(data.recentLogs)) window.__waAutomationState.recentLogs = data.recentLogs;
+        writeCachedWaSettings(savedSettings);
+        window.__waAutomationDirty = false;
         window.renderWhatsappAutomationUI();
         if (stEl) {
           const t = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-          stEl.textContent = `✅ Saved & Live (${t}) — Auto WhatsApp updates active for enabled stages.`;
+          const cloudTag = data.persistedToCloud ? 'Cloud + Server' : 'Server';
+          stEl.textContent = `✅ Permanently Saved to ${cloudTag} (${t})${triggerLabel ? ' • ' + triggerLabel : ''} — All fields & ON toggles active!`;
           stEl.className = 'text-[11px] font-bold text-emerald-800';
+        }
+        if (!silent && typeof window.showAdminNotification === 'function') {
+          window.showAdminNotification(triggerLabel ? `✓ WhatsApp Automation saved (${triggerLabel})` : '✓ WhatsApp Automation permanently saved & active!');
         }
       } catch (err) {
         if (stEl) {
           stEl.textContent = `❌ ${err && err.message ? err.message : 'Unable to save settings.'}`;
           stEl.className = 'text-[11px] font-bold text-rose-700';
+        }
+        if (!silent && typeof window.showAdminNotification === 'function') {
+          window.showAdminNotification('WhatsApp save failed: ' + ((err && err.message) || 'Please retry'), 'error');
         }
       } finally {
         if (btn) btn.disabled = false;

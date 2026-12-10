@@ -39,8 +39,26 @@ async function getLiveWhatsappAutomationSettings(forceFresh = false) {
   const waFile = path.join(PUBLIC_DIR, 'data', 'whatsapp_automation.json');
   const defaults = fast2smsWhatsapp.buildDefaultWhatsappAutomationSettings();
   try {
-    const raw = await readCatalogDocOrFallback('whatsapp_automation', waFile, defaults, { forceFresh });
-    return fast2smsWhatsapp.normalizeWhatsappAutomationSettings(raw, defaults);
+    const meta = await readCatalogDocWithMeta('whatsapp_automation', waFile, null, { forceFresh });
+    let raw = meta && meta.data && typeof meta.data === 'object' ? meta.data : null;
+    if (!raw || (meta.source === 'static_fallback' && !raw.updatedAt)) {
+      // Secondary cloud fallback in settings/whatsapp_automation if catalogStore doc was absent
+      try {
+        const secDoc = await nutrolixCore.firestoreGetFirstAvailable('settings/whatsapp_automation');
+        if (secDoc && secDoc.dataJson) {
+          const parsedSec = JSON.parse(secDoc.dataJson);
+          if (parsedSec && typeof parsedSec === 'object') {
+            raw = parsedSec;
+            CATALOG_MEM_CACHE.set('whatsapp_automation', { val: parsedSec, ts: Date.now() });
+            CATALOG_LKG_CACHE.set('whatsapp_automation', parsedSec);
+            writeLkgToDisk('whatsapp_automation', parsedSec);
+            safeWriteJson(waFile, parsedSec);
+          }
+        }
+      } catch (_) {}
+    }
+    if (!raw || typeof raw !== 'object') return defaults;
+    return fast2smsWhatsapp.normalizeWhatsappAutomationSettings(raw, defaults, { touchTimestamp: false });
   } catch (_) {
     return defaults;
   }
@@ -7935,7 +7953,9 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify({ success: false, error: 'Admin authorization required.' }));
           return;
         }
-        const settings = await getLiveWhatsappAutomationSettings(true);
+        const reqFresh = String((parsedUrl.query && parsedUrl.query.fresh) || '') === '1';
+        const hasWarmCache = CATALOG_MEM_CACHE.has('whatsapp_automation');
+        const settings = await getLiveWhatsappAutomationSettings(reqFresh || !hasWarmCache);
         res.writeHead(200, waHeaders);
         res.end(JSON.stringify({
           success: true,
@@ -8019,18 +8039,30 @@ const server = http.createServer(async (req, res) => {
             return;
           }
 
-          const prev = await getLiveWhatsappAutomationSettings(true);
-          const normalized = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(payload.settings || payload, prev);
-          await writeCatalogDocAndLocal('whatsapp_automation', waFile, normalized);
+          const defaults = fast2smsWhatsapp.buildDefaultWhatsappAutomationSettings();
+          const prevRaw = await readCatalogDocOrFallback('whatsapp_automation', waFile, defaults, { forceFresh: !CATALOG_MEM_CACHE.has('whatsapp_automation') });
+          const prev = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(prevRaw, defaults, { touchTimestamp: false });
+          const incomingSettings = (payload && payload.settings && typeof payload.settings === 'object') ? payload.settings : payload;
+          const normalized = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(incomingSettings, prev, { touchTimestamp: true });
+          const writeRes = await writeCatalogDocAndLocal('whatsapp_automation', waFile, normalized);
+          // Mirror into settings/whatsapp_automation for dual-path durability
+          nutrolixCore.firestorePatchBothDbs('settings/whatsapp_automation', {
+            key: 'whatsapp_automation',
+            dataJson: JSON.stringify(normalized),
+            updatedAt: normalized.updatedAt,
+            updatedAtMillis: normalized.updatedAtMillis || Date.now()
+          }).catch(() => {});
           res.writeHead(200, waHeaders);
           res.end(JSON.stringify({
             success: true,
+            persistedToCloud: Boolean(writeRes && writeRes.persistedToCloud),
+            savedAt: normalized.updatedAt,
             settings: normalized,
             apiKeyConfigured: Boolean(String(process.env.FAST2SMS_API_KEY || '').trim()),
             recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs()
           }));
         } catch (err) {
-          res.writeHead(400, waHeaders);
+          res.writeHead(err.statusCode || 400, waHeaders);
           res.end(JSON.stringify({ success: false, error: err.message || 'Unable to process WhatsApp automation request.' }));
         }
       });
