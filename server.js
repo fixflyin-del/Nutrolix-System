@@ -64,9 +64,19 @@ async function getLiveWhatsappAutomationSettings(forceFresh = false) {
   }
 }
 
+let LAST_WA_SETTINGS_RECHECK_MS = 0;
+
 async function triggerAutoWhatsappForOrder(order, rawStatus, extra = {}) {
   try {
-    const settings = await getLiveWhatsappAutomationSettings(false);
+    let settings = await getLiveWhatsappAutomationSettings(false);
+    const mappedStage = fast2smsWhatsapp.mapOrderStatusToWhatsappStage(rawStatus || (order && order.status));
+    const stageCfg = mappedStage && settings && settings.templates ? settings.templates[mappedStage] : null;
+    const looksUnconfiguredOrDisabled = !settings || !settings.enabled || !stageCfg || !stageCfg.enabled || !stageCfg.messageId;
+    // If this serverless container has stale/disabled cached settings, re-read Firestore (max once per 15s to protect quota)
+    if (looksUnconfiguredOrDisabled && (Date.now() - LAST_WA_SETTINGS_RECHECK_MS) > 15000) {
+      LAST_WA_SETTINGS_RECHECK_MS = Date.now();
+      settings = await getLiveWhatsappAutomationSettings(true);
+    }
     return await fast2smsWhatsapp.dispatchAutoWhatsappOrderUpdate({
       settings,
       order,
@@ -4413,9 +4423,11 @@ const server = http.createServer(async (req, res) => {
           invalidateOrdersCaches();
           invalidateUsersCache();
 
-          // Persist authoritative order + 1-read live ring feed + Healthy Food Discount redemption + Admin Ring Push in parallel
-          // Running Admin Push inside POST /api/orders guarantees Admin rings even if customer closes browser immediately.
-          const [, fsWrite, , adminPushOutcome] = await Promise.all([
+          // Persist authoritative order + 1-read live ring feed + Healthy Food Discount redemption + Admin Ring Push + Auto WhatsApp in parallel
+          // Awaiting WhatsApp inside POST /api/orders guarantees Fast2SMS fires BEFORE Vercel serverless freezes after res.end()!
+          const isPendingOnlineOrder = String(order.paymentStatus || '').toUpperCase().includes('PENDING_ONLINE') ||
+            String(order.status || '').toLowerCase().includes('payment pending');
+          const [, fsWrite, , adminPushOutcome, waOrderConfirmedRes] = await Promise.all([
             recordHealthyFoodRedemption(order).catch(() => {}),
             nutrolixCore.firestorePatchBothDbs(`orders/${order.orderId}`, order),
             publishLatestOrdersFeed(orders).catch(() => null),
@@ -4429,7 +4441,16 @@ const server = http.createServer(async (req, res) => {
                 orderSource: order.orderSource || 'Website'
               }).then((r) => ({ done: true, result: r })).catch((err) => ({ done: false, error: err.message })),
               new Promise((resolve) => setTimeout(() => resolve({ done: false, timedOut: true }), 1800))
-            ])
+            ]),
+            isPendingOnlineOrder
+              ? Promise.resolve({ sent: false, skipped: true, reason: 'Awaiting online payment confirmation' })
+              : Promise.race([
+                  triggerAutoWhatsappForOrder(order, 'Order Confirmed', {
+                    customerPhone: order.customerPhone || customerSync.extractOrderPhone(order),
+                    amount: order.grandTotal || order.total || 0
+                  }).catch((err) => ({ sent: false, error: err.message })),
+                  new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), 4500))
+                ])
           ]);
 
           const adminNotified = Boolean(adminPushOutcome && adminPushOutcome.done);
@@ -4438,12 +4459,25 @@ const server = http.createServer(async (req, res) => {
             order.adminNotified = true;
           }
 
+          if (waOrderConfirmedRes && waOrderConfirmedRes.sent && waOrderConfirmedRes.stageKey) {
+            const waSentAt = new Date().toISOString();
+            order.whatsappSentStages = {
+              ...(order.whatsappSentStages && typeof order.whatsappSentStages === 'object' ? order.whatsappSentStages : {}),
+              [waOrderConfirmedRes.stageKey]: waSentAt
+            };
+            safeWriteJson(ordersFile, orders);
+            await nutrolixCore.firestorePatchBothDbs(`orders/${order.orderId}`, {
+              whatsappSentStages: order.whatsappSentStages
+            }).catch(() => null);
+          }
+
           res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
           res.end(JSON.stringify({
             success: true,
             order,
             firestorePersisted: fsWrite.anySuccess,
-            adminNotified
+            adminNotified,
+            whatsappAuto: waOrderConfirmedRes || { sent: false }
           }));
         } catch (err) {
           res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -4565,7 +4599,7 @@ const server = http.createServer(async (req, res) => {
                   }
         const copy = nutrolixCore.buildOrderStatusNotificationCopy(order.orderId || order.id, order.status || 'Order Placed');
         const alreadyAdminNotified = Boolean(payload.skipAdminPush || order.adminNotified || adminNotifiedOrderIds.has(orderId));
-        const [customerPush, adminPush] = await Promise.all([
+        const [customerPush, adminPush, whatsappAuto] = await Promise.all([
           dispatchPushToCustomer({
             uid: order.uid,
             customerPhone: order.customerPhone,
@@ -4588,12 +4622,27 @@ const server = http.createServer(async (req, res) => {
               }).then((r) => {
                 markAdminOrderNotified(order.orderId || order.id);
                 return r;
-              }).catch(error => ({ error: error.message }))
+              }).catch(error => ({ error: error.message })),
+          // Awaited Fast2SMS automatic WhatsApp Order Confirmed safety net (deduplicated if POST /api/orders already sent)
+          Promise.race([
+            triggerAutoWhatsappForOrder(order, 'Order Confirmed', {
+              customerPhone: order.customerPhone || customerSync.extractOrderPhone(order),
+              amount: order.grandTotal || order.total || 0
+            }).catch(error => ({ sent: false, error: error.message })),
+            new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), 4500))
+          ])
         ]);
-        // Non-blocking Fast2SMS automatic WhatsApp Order Confirmed notification (for COD & instant orders)
-        triggerAutoWhatsappForOrder(order, 'Order Confirmed', { customerPhone: order.customerPhone }).catch(() => {});
+        if (whatsappAuto && whatsappAuto.sent && whatsappAuto.stageKey) {
+          const nextSentStages = {
+            ...(order.whatsappSentStages && typeof order.whatsappSentStages === 'object' ? order.whatsappSentStages : {}),
+            [whatsappAuto.stageKey]: new Date().toISOString()
+          };
+          await nutrolixCore.firestorePatchBothDbs(`orders/${order.orderId || order.id}`, {
+            whatsappSentStages: nextSentStages
+          }).catch(() => null);
+        }
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-        res.end(JSON.stringify({ success: true, customerPush, adminPush }));
+        res.end(JSON.stringify({ success: true, customerPush, adminPush, whatsappAuto }));
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({ success: false, error: err.message || 'Notification dispatch failed.' }));
@@ -4969,7 +5018,7 @@ const server = http.createServer(async (req, res) => {
           updatedOrder.whatsappSentStages = nextSentStages;
           if (idx >= 0) orders[idx] = updatedOrder;
           safeWriteJson(ordersFile, orders);
-          nutrolixCore.firestorePatchBothDbs(`orders/${orderId}`, { whatsappSentStages: nextSentStages }).catch(() => null);
+          await nutrolixCore.firestorePatchBothDbs(`orders/${orderId}`, { whatsappSentStages: nextSentStages }).catch(() => null);
         }
 
         // As soon as Admin saves an AWB on an active order, kick off automatic real-time tracking sync
@@ -5599,7 +5648,7 @@ const server = http.createServer(async (req, res) => {
 
             // Isolate customer push & admin push so a customer push error can NEVER skip Admin Ring push
             const confirmedCopy = nutrolixCore.buildOrderStatusNotificationCopy(confirmedOrder.orderId, 'Order Confirmed');
-            await Promise.allSettled([
+            const [, , payuWaOutcome] = await Promise.allSettled([
               dispatchPushToCustomer({
                 uid: confirmedOrder.uid || '',
                 customerPhone: customerSync.extractOrderPhone(confirmedOrder),
@@ -5625,6 +5674,16 @@ const server = http.createServer(async (req, res) => {
                 amount: confirmedOrder.grandTotal || Number(amount) || 0
               })
             ]);
+            const payuWaVal = payuWaOutcome && payuWaOutcome.status === 'fulfilled' ? payuWaOutcome.value : null;
+            if (payuWaVal && payuWaVal.sent && payuWaVal.stageKey) {
+              const nextSentStages = {
+                ...(confirmedOrder.whatsappSentStages && typeof confirmedOrder.whatsappSentStages === 'object' ? confirmedOrder.whatsappSentStages : {}),
+                [payuWaVal.stageKey]: confirmedNowIso
+              };
+              await nutrolixCore.firestorePatchBothDbs(`orders/${confirmedOrder.orderId}`, {
+                whatsappSentStages: nextSentStages
+              }).catch(() => null);
+            }
           }
           res.writeHead(302, { 'Location': `/orders.html?orderId=${encodeURIComponent(confirmedOrder.orderId || orderId)}&payment=success` });
           res.end();
@@ -8044,6 +8103,13 @@ const server = http.createServer(async (req, res) => {
           const prev = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(prevRaw, defaults, { touchTimestamp: false });
           const incomingSettings = (payload && payload.settings && typeof payload.settings === 'object') ? payload.settings : payload;
           const normalized = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(incomingSettings, prev, { touchTimestamp: true });
+          // Auto-enable master Auto-Send if Admin turned ON stage templates with Message IDs and did not explicitly switch Master OFF
+          const hasAnyActiveConfiguredStage = Object.values(normalized.templates || {}).some(
+            (t) => t && t.enabled && String(t.messageId || '').trim()
+          );
+          if (hasAnyActiveConfiguredStage && !normalized.enabled && payload && payload.explicitMasterToggle !== true) {
+            normalized.enabled = true;
+          }
           const writeRes = await writeCatalogDocAndLocal('whatsapp_automation', waFile, normalized);
           // Mirror into settings/whatsapp_automation for dual-path durability
           nutrolixCore.firestorePatchBothDbs('settings/whatsapp_automation', {

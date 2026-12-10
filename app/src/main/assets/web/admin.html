@@ -966,6 +966,14 @@
               </div>
             </div>
 
+            <div id="waMasterOffBanner" class="hidden flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-300 rounded-2xl px-3.5 py-2.5 text-amber-900">
+              <div class="text-[11px] font-bold flex items-center gap-2">
+                <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+                <span>Master <strong>Auto-Send</strong> switch is currently OFF — live order WhatsApp updates are paused until you turn it ON.</span>
+              </div>
+              <button type="button" onclick="const m=document.getElementById('waAutoMasterEnabled');if(m){m.checked=true;window.handleWaMasterToggleChange(m);}" class="px-3 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] cursor-pointer shrink-0">Turn Master Auto-Send ON</button>
+            </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label class="block text-[11px] font-bold text-slate-700 mb-1">WABA Phone Number ID <span class="text-slate-400 font-normal">(Optional)</span></label>
@@ -5621,18 +5629,22 @@
         const modal = document.getElementById('statusConfirmModal');
         if (modal) modal.classList.add('hidden');
 
-        await window.callOrderStatusEndpoint(orderId, nextStatus, courier, enteredAwb, {
+        const statusRes = await window.callOrderStatusEndpoint(orderId, nextStatus, courier, enteredAwb, {
           codPaymentMode,
           codPaymentLink,
           isCodPayOnly: Boolean(isCodPayOnly)
         });
         if (typeof window.showAdminNotification === 'function') {
-          const note = showCodPay
+          const baseNote = showCodPay
             ? (codPaymentMode === 'cash_collected'
                 ? `✓ #${orderId} → ${nextStatus} (Cash Collected)`
                 : `✓ #${orderId} → ${nextStatus} (PayU / Pay Now Link Attached)`)
             : (enteredAwb ? `✓ #${orderId} → ${nextStatus} (AWB: ${enteredAwb})` : `✓ #${orderId} → ${nextStatus}`);
-          window.showAdminNotification(note);
+          const waRes = statusRes && statusRes.whatsappAuto;
+          const waSuffix = waRes && waRes.sent
+            ? ' • WhatsApp Sent ✓'
+            : (waRes && waRes.error ? ` • WA Error: ${waRes.error}` : (waRes && waRes.skipped && !waRes.deduplicated && waRes.reason ? ` • WA: ${waRes.reason}` : ''));
+          window.showAdminNotification(baseNote + waSuffix);
         }
         window.loadPackagedOrders();
       } catch (err) {
@@ -10245,7 +10257,11 @@
       window.__waAutomationDirty = true;
       // Persist master ON/OFF immediately so it never resets on refresh or tab switch
       if (document.querySelectorAll('[data-wa-stage-card]').length > 0) {
-        window.saveWhatsappAutomationSettings({ silent: false, triggerLabel: isOn ? 'Auto-Send turned ON' : 'Auto-Send turned OFF' });
+        window.saveWhatsappAutomationSettings({
+          silent: false,
+          explicitMasterToggle: true,
+          triggerLabel: isOn ? 'Auto-Send turned ON' : 'Auto-Send turned OFF'
+        });
       }
     };
 
@@ -10302,9 +10318,12 @@
       }
       wrap.innerHTML = list.map((l) => {
         const ok = Boolean(l.sent);
+        const isSkipped = Boolean(!ok && l.skipped);
         const badge = ok
           ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[9px]">SENT</span>'
-          : '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-black text-[9px]">FAILED</span>';
+          : (isSkipped
+              ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-black text-[9px]">SKIPPED</span>'
+              : '<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-black text-[9px]">FAILED</span>');
         const ts = l.timestamp ? new Date(l.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
         const detail = ok
           ? `MsgID: ${window.escapeAdminHtml(l.messageId || '')} • Vars: ${window.escapeAdminHtml(l.variables || '-')}`
@@ -10336,6 +10355,12 @@
       const masterEl = document.getElementById('waAutoMasterEnabled');
       if (masterEl) masterEl.checked = masterOn;
       updateWaMasterTogglePillUI(masterOn);
+
+      const masterOffBanner = document.getElementById('waMasterOffBanner');
+      if (masterOffBanner) {
+        const anyStageActive = Object.values((settings.templates || {})).some(t => t && t.enabled && String(t.messageId || '').trim());
+        masterOffBanner.classList.toggle('hidden', masterOn || !anyStageActive);
+      }
 
       const pidEl = document.getElementById('waPhoneNumberId');
       if (pidEl) pidEl.value = settings.phoneNumberId || '';
@@ -10568,6 +10593,7 @@
 
     window.saveWhatsappAutomationSettings = async function(opts = {}) {
       const silent = Boolean(opts && opts.silent);
+      const explicitMasterToggle = Boolean(opts && opts.explicitMasterToggle);
       const triggerLabel = String((opts && opts.triggerLabel) || '').trim();
       const btn = document.getElementById('btnSaveWaAutomation');
       const stEl = document.getElementById('waAutomationSaveStatus');
@@ -10578,7 +10604,10 @@
         stEl.className = 'text-[11px] font-bold text-amber-700';
       }
       try {
-        const { ok, data } = await fetchWaAutomationWithAuth('/api/admin/whatsapp-automation', 'POST', { settings: payloadSettings });
+        const { ok, data } = await fetchWaAutomationWithAuth('/api/admin/whatsapp-automation', 'POST', {
+          settings: payloadSettings,
+          explicitMasterToggle
+        });
         if (!ok || !data || !data.success) {
           throw new Error((data && data.error) || 'Failed to save WhatsApp automation settings.');
         }
