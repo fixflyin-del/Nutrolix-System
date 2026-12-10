@@ -1059,12 +1059,13 @@
           isDeliveryFailed: effFail,
           onViewDetails: () => {
             const inlineCard = document.getElementById('inlineLiveTrackingCard');
-            if (inlineCard) {
-              inlineCard.classList.remove('hidden');
+            if (inlineCard && !inlineCard.classList.contains('hidden')) {
               window.NutrolixLiveTrackingGraphic.highlightAndScrollTo(inlineCard);
             } else {
-              const trackBtnEl = document.getElementById('btnOpenLiveCourierTrack');
-              if (trackBtnEl && trackBtnEl.href) window.location.href = trackBtnEl.href;
+              const itemsCard = document.getElementById('detailItemsContainer')?.closest('.bg-white');
+              if (itemsCard) {
+                window.NutrolixLiveTrackingGraphic.highlightAndScrollTo(itemsCard);
+              }
             }
           }
         });
@@ -1076,8 +1077,10 @@
         const merged = { ...order, ...(liveOrderObj || {}) };
         const pmLow = String(merged.paymentMethod || '').toLowerCase();
         const psLow = String(merged.paymentStatus || '').toLowerCase();
+        const urlParams = new URLSearchParams(window.location.search);
+        const urlCodPaid = urlParams.get('codPaid') === '1' && String(urlParams.get('orderId') || '') === String(merged.orderId || merged.id || orderId);
         const isCodOrd = /cod|cash/i.test(pmLow) && !/payu|online|upi|card|net.?bank/i.test(pmLow);
-        const isCodPaid = Boolean(merged.codPaidOnline || merged.codPaidCash) || (isCodOrd && /^(paid|success|successful|completed|captured)\b/i.test(psLow));
+        const isCodPaid = Boolean(urlCodPaid || merged.codPaidOnline || merged.codPaidCash) || (isCodOrd && /^(paid|success|successful|completed|captured)\b/i.test(psLow));
         const stLow = String(merged.status || '').toLowerCase();
         const showPayCard = Boolean(!isCancelledSt && isCodOrd && !isCodPaid && (merged.codPaymentLink || merged.isCodPendingPayment || stLow.includes('deliver')) && Number(merged.grandTotal || merged.total || 0) > 0);
         const paidBanner = document.getElementById('orderCodPaidBanner');
@@ -1098,7 +1101,7 @@
           if (showPayCard) {
             const amtTxt = '₹' + Math.round(Number(merged.grandTotal || merged.total || 0)).toLocaleString('en-IN');
             const payBase = window.NUTROLIX_API_HOST || (window.location.protocol === 'file:' ? 'https://nutrolix.in' : '');
-            const payHref = `${payBase}/pay-cod/${encodeURIComponent(merged.orderId || merged.id || orderId)}`;
+            const payHref = `${payBase}/pay-cod/${encodeURIComponent(merged.orderId || merged.id || orderId)}?from=orders`;
             const btn = document.getElementById('orderCodPayNowBtn');
             const btnTxt = document.getElementById('orderCodPayNowBtnText');
             const sub = document.getElementById('orderCodPayNowSub');
@@ -1379,11 +1382,9 @@
         return;
       }
 
-      // Always check live tracking automatically for non-cancelled orders (works even if AWB was synced directly on ZipyPost!)
-      const shouldShowInitially = Boolean(
-        knownAwb ||
-        stLower.includes('transit') || stLower.includes('ship') || stLower.includes('dispatch') || stLower.includes('out') || stLower.includes('deliver') || manualRefresh
-      );
+      // Only show the AWB / Courier Tracking box if this order actually has an AWB number assigned.
+      // Manual / local / ready-food orders without an AWB rely solely on the top animated tracking graphic.
+      const shouldShowInitially = Boolean(knownAwb);
       card.classList.toggle('hidden', !shouldShowInitially);
 
       const courierEl = document.getElementById('inlineTrackCourier');
@@ -1395,7 +1396,7 @@
 
       window.__inlineTrackedAwbValue = knownAwb;
       if (courierEl) courierEl.textContent = knownCourier || 'Nutrolix Logistics';
-      if (awbEl) awbEl.textContent = knownAwb || 'Checking live AWB...';
+      if (awbEl) awbEl.textContent = knownAwb || '';
       if (copyBtn) copyBtn.classList.toggle('hidden', !knownAwb);
       if (etaEl) etaEl.textContent = stLower.includes('deliver') && !stLower.includes('out') ? 'Delivered' : '3–5 Business Days';
       if (metaEl) metaEl.textContent = 'Fetching real-time courier scans...';
@@ -1408,6 +1409,7 @@
         const res = await fetch(`${host}/api/shipment-track?id=${encodeURIComponent(oid || knownAwb)}`, { cache: 'no-store' });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data || !data.success) {
+          if (!knownAwb) card.classList.add('hidden');
           if (metaEl) metaEl.textContent = 'Live status synced with Nutrolix';
           if (timelineEl) timelineEl.innerHTML = '';
           return;
@@ -1418,10 +1420,10 @@
         const finalCourier = String(sh.courier || ord.courierName || knownCourier || 'Nutrolix Logistics').trim();
         const checkpoints = Array.isArray(sh.checkpoints) ? sh.checkpoints : [];
         const hasLiveScans = Boolean(sh.liveCourierConnected && checkpoints.length > 0);
+        const hasCourierTracking = Boolean(finalAwb || hasLiveScans);
 
-        if (hasLiveScans || finalAwb || shouldShowInitially) {
-          card.classList.remove('hidden');
-        }
+        // Keep AWB / Courier Tracking box completely hidden when no AWB or courier scans exist
+        card.classList.toggle('hidden', !hasCourierTracking);
 
         // Sync top status badge, Delivery Failed banner & Real-Time Animated Tracking Graphic automatically
         if (sh.liveCourierConnected && (sh.liveStage || sh.currentStatus)) {
@@ -1468,7 +1470,7 @@
 
         window.__inlineTrackedAwbValue = finalAwb;
         if (courierEl) courierEl.textContent = finalCourier;
-        if (awbEl) awbEl.textContent = finalAwb || 'Awaiting dispatch';
+        if (awbEl) awbEl.textContent = finalAwb || '';
         if (copyBtn) copyBtn.classList.toggle('hidden', !finalAwb);
         if (etaEl) {
           etaEl.textContent = sh.expectedDelivery

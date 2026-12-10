@@ -76,7 +76,25 @@ module.exports = (req, res) => {
 
   // If Vercel already consumed the body into req.body and the stream has ended
   if (req.body !== undefined && (req.readableEnded || req._readableState?.ended)) {
-    const rawBody = typeof req.body === 'object' ? JSON.stringify(req.body) : String(req.body);
+    const contentType = String((req.headers && (req.headers['content-type'] || req.headers['Content-Type'])) || '').toLowerCase();
+    let rawBody;
+    if (typeof req.body === 'object' && req.body !== null) {
+      if (contentType.includes('application/x-www-form-urlencoded')) {
+        const sp = new URLSearchParams();
+        for (const [k, v] of Object.entries(req.body)) {
+          if (Array.isArray(v)) {
+            v.forEach(item => sp.append(k, String(item == null ? '' : item)));
+          } else {
+            sp.append(k, String(v == null ? '' : v));
+          }
+        }
+        rawBody = sp.toString();
+      } else {
+        rawBody = JSON.stringify(req.body);
+      }
+    } else {
+      rawBody = String(req.body);
+    }
     const stream = new Readable();
     stream._read = () => {};
     stream.push(rawBody);

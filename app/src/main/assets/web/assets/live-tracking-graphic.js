@@ -571,8 +571,10 @@
       }
     }
 
+    var hasAwb = Boolean(String(shipment.awb || order.trackingNumber || order.awb || '').trim());
     var etaDateObj = parseAnyDate(shipment.expectedDelivery || order.expectedDelivery);
     var estBase = shippedDateObj || orderedDateObj;
+    var ofdOrTodayObj = ofdDateObj || parseAnyDate(order.statusUpdatedAt) || new Date();
     var fallbackEtaObj = etaDateObj || (estBase ? addDays(estBase, 4) : null);
 
     var shippedDateTxt = shippedDateObj
@@ -589,9 +591,11 @@
       ? formatDayMonth(deliveredDateObj)
       : (doneCount >= 4 && order.statusUpdatedAt
           ? formatDayMonth(order.statusUpdatedAt)
-          : (fallbackEtaObj ? formatDayMonth(fallbackEtaObj) : 'Expected'));
+          : (!hasAwb && !etaDateObj && stepIdx === 3
+              ? (formatDayMonth(ofdOrTodayObj) || 'Today')
+              : (fallbackEtaObj ? formatDayMonth(fallbackEtaObj) : 'Expected')));
 
-    // Build top subtitle ("Delivery by Wed, 16 Dec")
+    // Build top subtitle ("Delivery by Wed, 16 Dec" or "Arriving today" for local/non-AWB OFD)
     var subtitle = '';
     if (isCancelled) {
       subtitle = order.cancelReason ? String(order.cancelReason) : 'Order cancelled';
@@ -602,6 +606,9 @@
     } else if (doneCount >= 4) {
       var delFull = formatWeekdayDayMonth(deliveredDateObj || order.statusUpdatedAt);
       subtitle = delFull ? ('Delivered on ' + delFull) : 'Delivered successfully';
+    } else if (!hasAwb && !etaDateObj && stepIdx === 3) {
+      var ofdFull = formatWeekdayDayMonth(ofdOrTodayObj);
+      subtitle = ofdFull ? ('Arriving today • ' + ofdFull) : 'Arriving today';
     } else if (etaDateObj) {
       subtitle = 'Delivery by ' + formatWeekdayDayMonth(etaDateObj);
     } else if (shipment.expectedDelivery && String(shipment.expectedDelivery).trim()) {
