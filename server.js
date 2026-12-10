@@ -35,27 +35,123 @@ function getLiveShipmentSyncDeps() {
   };
 }
 
+function countConfiguredWaTemplates(settings) {
+  if (!settings || typeof settings !== 'object' || !settings.templates || typeof settings.templates !== 'object') return 0;
+  return Object.values(settings.templates).filter(
+    (t) => t && Boolean(String(t.messageId || '').trim())
+  ).length;
+}
+
+function parseWaSettingsCandidate(doc) {
+  if (!doc || typeof doc !== 'object') return null;
+  if (doc.dataJson && typeof doc.dataJson === 'string') {
+    try {
+      const parsed = JSON.parse(doc.dataJson);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch (_) {}
+  }
+  if (doc.templates && typeof doc.templates === 'object') return doc;
+  return null;
+}
+
+function pickBestWaSettingsCandidate(candidates = []) {
+  let best = null;
+  let bestScore = -1;
+  let bestTs = -1;
+  for (const cand of candidates) {
+    if (!cand || typeof cand !== 'object') continue;
+    const activeCount = Object.values(cand.templates || {}).filter(
+      (t) => t && t.enabled && String(t.messageId || '').trim()
+    ).length;
+    const configuredCount = countConfiguredWaTemplates(cand);
+    const ts = Number(cand.updatedAtMillis || (cand.updatedAt ? Date.parse(cand.updatedAt) : 0)) || 0;
+    // Prefer candidates that actually have configured templates; break ties by newest timestamp
+    const score = (configuredCount > 0 ? 1000 : 0) + (activeCount * 10) + configuredCount;
+    if (score > bestScore || (score === bestScore && ts > bestTs)) {
+      best = cand;
+      bestScore = score;
+      bestTs = ts;
+    }
+  }
+  return best;
+}
+
+const WA_CLOUD_LOGS_CACHE = { list: [], ts: 0 };
+
+async function loadMergedRecentWhatsappLogs(forceFresh = false) {
+  const now = Date.now();
+  if (!forceFresh && WA_CLOUD_LOGS_CACHE.ts > 0 && (now - WA_CLOUD_LOGS_CACHE.ts) < 15000) {
+    return fast2smsWhatsapp.mergeExternalWhatsappLogs(WA_CLOUD_LOGS_CACHE.list);
+  }
+  try {
+    const doc = await nutrolixCore.firestoreGetFirstAvailable('catalogStore/whatsapp_recent_logs');
+    if (doc && doc.dataJson) {
+      const parsed = JSON.parse(doc.dataJson);
+      if (Array.isArray(parsed)) {
+        WA_CLOUD_LOGS_CACHE.list = parsed.slice(0, 25);
+        WA_CLOUD_LOGS_CACHE.ts = Date.now();
+      }
+    }
+  } catch (_) {}
+  return fast2smsWhatsapp.mergeExternalWhatsappLogs(WA_CLOUD_LOGS_CACHE.list);
+}
+
+async function persistWhatsappLogToCloud(logEntry) {
+  if (!logEntry || typeof logEntry !== 'object') return;
+  try {
+    const existing = await loadMergedRecentWhatsappLogs(WA_CLOUD_LOGS_CACHE.ts === 0);
+    const merged = fast2smsWhatsapp.mergeExternalWhatsappLogs([logEntry, ...existing]).slice(0, 25);
+    WA_CLOUD_LOGS_CACHE.list = merged;
+    WA_CLOUD_LOGS_CACHE.ts = Date.now();
+    await Promise.race([
+      nutrolixCore.firestorePatchBothDbs('catalogStore/whatsapp_recent_logs', {
+        key: 'whatsapp_recent_logs',
+        dataJson: JSON.stringify(merged),
+        updatedAt: new Date().toISOString(),
+        updatedAtMillis: Date.now()
+      }),
+      new Promise((resolve) => setTimeout(resolve, 1200))
+    ]);
+  } catch (_) {}
+}
+
 async function getLiveWhatsappAutomationSettings(forceFresh = false) {
   const waFile = path.join(PUBLIC_DIR, 'data', 'whatsapp_automation.json');
   const defaults = fast2smsWhatsapp.buildDefaultWhatsappAutomationSettings();
   try {
     const meta = await readCatalogDocWithMeta('whatsapp_automation', waFile, null, { forceFresh });
     let raw = meta && meta.data && typeof meta.data === 'object' ? meta.data : null;
-    if (!raw || (meta.source === 'static_fallback' && !raw.updatedAt)) {
-      // Secondary cloud fallback in settings/whatsapp_automation if catalogStore doc was absent
+    const needsDeepCloudCheck =
+      !raw ||
+      countConfiguredWaTemplates(raw) === 0 ||
+      (meta && meta.source === 'static_fallback' && !raw.updatedAt) ||
+      (forceFresh && (!raw.enabled || countConfiguredWaTemplates(raw) === 0));
+
+    if (needsDeepCloudCheck) {
+      // Check BOTH Firestore DBs and secondary settings/whatsapp_automation so a stale empty doc can NEVER shadow real saved templates!
+      const candidates = raw ? [raw] : [];
       try {
-        const secDoc = await nutrolixCore.firestoreGetFirstAvailable('settings/whatsapp_automation');
-        if (secDoc && secDoc.dataJson) {
-          const parsedSec = JSON.parse(secDoc.dataJson);
-          if (parsedSec && typeof parsedSec === 'object') {
-            raw = parsedSec;
-            CATALOG_MEM_CACHE.set('whatsapp_automation', { val: parsedSec, ts: Date.now() });
-            CATALOG_LKG_CACHE.set('whatsapp_automation', parsedSec);
-            writeLkgToDisk('whatsapp_automation', parsedSec);
-            safeWriteJson(waFile, parsedSec);
-          }
+        const docs = await Promise.all([
+          ...nutrolixCore.BOTH_DB_IDS.map((dbId) =>
+            nutrolixCore.firestoreGetDocument('catalogStore/whatsapp_automation', dbId).catch(() => null)
+          ),
+          ...nutrolixCore.BOTH_DB_IDS.map((dbId) =>
+            nutrolixCore.firestoreGetDocument('settings/whatsapp_automation', dbId).catch(() => null)
+          )
+        ]);
+        for (const d of docs) {
+          const parsed = parseWaSettingsCandidate(d);
+          if (parsed) candidates.push(parsed);
         }
       } catch (_) {}
+      const best = pickBestWaSettingsCandidate(candidates);
+      if (best) {
+        raw = best;
+        CATALOG_MEM_CACHE.set('whatsapp_automation', { val: best, ts: Date.now() });
+        CATALOG_LKG_CACHE.set('whatsapp_automation', best);
+        writeLkgToDisk('whatsapp_automation', best);
+        safeWriteJson(waFile, best);
+      }
     }
     if (!raw || typeof raw !== 'object') return defaults;
     return fast2smsWhatsapp.normalizeWhatsappAutomationSettings(raw, defaults, { touchTimestamp: false });
@@ -72,17 +168,21 @@ async function triggerAutoWhatsappForOrder(order, rawStatus, extra = {}) {
     const mappedStage = fast2smsWhatsapp.mapOrderStatusToWhatsappStage(rawStatus || (order && order.status));
     const stageCfg = mappedStage && settings && settings.templates ? settings.templates[mappedStage] : null;
     const looksUnconfiguredOrDisabled = !settings || !settings.enabled || !stageCfg || !stageCfg.enabled || !stageCfg.messageId;
-    // If this serverless container has stale/disabled cached settings, re-read Firestore (max once per 15s to protect quota)
-    if (looksUnconfiguredOrDisabled && (Date.now() - LAST_WA_SETTINGS_RECHECK_MS) > 15000) {
+    // If this serverless container has stale/empty cached settings, force-read both DBs (max once per 5s to protect quota)
+    if (looksUnconfiguredOrDisabled && (Date.now() - LAST_WA_SETTINGS_RECHECK_MS) > 5000) {
       LAST_WA_SETTINGS_RECHECK_MS = Date.now();
       settings = await getLiveWhatsappAutomationSettings(true);
     }
-    return await fast2smsWhatsapp.dispatchAutoWhatsappOrderUpdate({
+    const outcome = await fast2smsWhatsapp.dispatchAutoWhatsappOrderUpdate({
       settings,
       order,
       rawStatus,
       extra
     });
+    if (outcome && outcome.logEntry && !outcome.deduplicated) {
+      await persistWhatsappLogToCloud(outcome.logEntry);
+    }
+    return outcome;
   } catch (err) {
     return { sent: false, error: (err && err.message) || 'Auto WhatsApp dispatch error' };
   }
@@ -426,6 +526,55 @@ function compactOrderSummary(o) {
   };
 }
 
+const ADMIN_RING_SILENCE_STATE = {
+  lastSilencedAt: 0,
+  lastSilencedOrderId: '',
+  silencedOrderIds: []
+};
+
+function recordAdminRingSilenceLocal(orderId = '', silencedAtMs = Date.now()) {
+  const ts = Number(silencedAtMs) > 0 ? Number(silencedAtMs) : Date.now();
+  if (ts > ADMIN_RING_SILENCE_STATE.lastSilencedAt) {
+    ADMIN_RING_SILENCE_STATE.lastSilencedAt = ts;
+  }
+  const cleanId = String(orderId || '').trim();
+  if (cleanId) {
+    ADMIN_RING_SILENCE_STATE.lastSilencedOrderId = cleanId;
+    const filtered = ADMIN_RING_SILENCE_STATE.silencedOrderIds.filter((id) => id !== cleanId);
+    filtered.unshift(cleanId);
+    ADMIN_RING_SILENCE_STATE.silencedOrderIds = filtered.slice(0, 30);
+  }
+}
+
+function hydrateAdminRingSilenceFromFeedDoc(feedDoc) {
+  if (!feedDoc || typeof feedDoc !== 'object') return;
+  const remoteTs = Number(feedDoc.lastSilencedAt || 0) || 0;
+  if (remoteTs > ADMIN_RING_SILENCE_STATE.lastSilencedAt) {
+    ADMIN_RING_SILENCE_STATE.lastSilencedAt = remoteTs;
+  }
+  if (feedDoc.lastSilencedOrderId) {
+    ADMIN_RING_SILENCE_STATE.lastSilencedOrderId = String(feedDoc.lastSilencedOrderId);
+  }
+  if (feedDoc.silencedOrderIdsJson) {
+    try {
+      const arr = JSON.parse(feedDoc.silencedOrderIdsJson);
+      if (Array.isArray(arr)) {
+        const merged = Array.from(new Set([...arr.map((x) => String(x || '').trim()).filter(Boolean), ...ADMIN_RING_SILENCE_STATE.silencedOrderIds]));
+        ADMIN_RING_SILENCE_STATE.silencedOrderIds = merged.slice(0, 30);
+      }
+    } catch (_) {}
+  }
+}
+
+function buildLivePollHeadersWithSilence(baseHeaders) {
+  return {
+    ...baseHeaders,
+    'Access-Control-Expose-Headers': 'X-Nutrolix-Silenced-At, X-Nutrolix-Silenced-Orders',
+    'X-Nutrolix-Silenced-At': String(ADMIN_RING_SILENCE_STATE.lastSilencedAt || 0),
+    'X-Nutrolix-Silenced-Orders': ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 15).join(',')
+  };
+}
+
 async function publishLatestOrdersFeed(ordersSource) {
   try {
     const list = (Array.isArray(ordersSource) ? ordersSource : [ordersSource])
@@ -448,6 +597,11 @@ async function publishLatestOrdersFeed(ordersSource) {
       latestOrderId: compact[0] ? compact[0].id : '',
       orderCount: compact.length,
       dataJson: JSON.stringify(compact),
+      ...(ADMIN_RING_SILENCE_STATE.lastSilencedAt > 0 ? {
+        lastSilencedAt: ADMIN_RING_SILENCE_STATE.lastSilencedAt,
+        lastSilencedOrderId: ADMIN_RING_SILENCE_STATE.lastSilencedOrderId || '',
+        silencedOrderIdsJson: JSON.stringify(ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 30))
+      } : {}),
       updatedAt: new Date().toISOString(),
       updatedAtMillis: Date.now()
     };
@@ -1895,6 +2049,64 @@ async function dispatchPushToAdmins({ orderId = '', title = '', message = '', to
     await pruneDeadNotificationTargets(deadEndpoints, deadFcm, []);
   }
   return attempts;
+}
+
+// Broadcast cross-device STOP_RING command to all registered Admin devices so tapping/silencing on one phone silences every phone instantly!
+async function dispatchSilenceToAdmins({ orderId = '', silencedAt = Date.now(), senderDeviceId = '', reason = 'admin_acknowledged' } = {}) {
+  const tokensFile = path.join(PUBLIC_DIR, 'data', 'notification_tokens.json');
+  const localTokens = safeReadJson(tokensFile, []);
+  const candidates = [];
+  if (Array.isArray(localTokens)) {
+    localTokens
+      .filter((t) => t && (t.role === 'admin' || String(t.platform || '').includes('admin')))
+      .forEach((t) => candidates.push(t));
+  }
+  try {
+    const [defDocs, namedDocs] = await Promise.all([
+      nutrolixCore.firestoreListAllDocuments('adminTokens', nutrolixCore.DEFAULT_DB_ID, 200),
+      nutrolixCore.firestoreListAllDocuments('adminTokens', nutrolixCore.NAMED_DB_ID, 200)
+    ]);
+    for (const d of [...defDocs.docs, ...namedDocs.docs]) {
+      if (!d) continue;
+      if (d.fcmToken || d.token) {
+        candidates.push(d);
+      }
+    }
+  } catch (_) {}
+
+  const seenFcm = new Set();
+  const deadFcm = [];
+  let sentCount = 0;
+  const cleanSender = String(senderDeviceId || '').trim();
+
+  await Promise.all(candidates.map(async (rec) => {
+    const fcmTok = rec.fcmToken || (rec.token && !String(rec.token).startsWith('http') ? rec.token : '');
+    if (!fcmTok || seenFcm.has(fcmTok)) return;
+    if (cleanSender && rec.deviceId && String(rec.deviceId).trim() === cleanSender) return;
+    seenFcm.add(fcmTok);
+    try {
+      const fcmRes = await nutrolixCore.sendFcmV1Message(fcmTok, {
+        orderId: String(orderId || ''),
+        dataOnlyAndroid: true,
+        data: {
+          type: 'ADMIN_SILENCE_RING',
+          action: 'STOP_RING',
+          role: 'admin',
+          orderId: String(orderId || ''),
+          silencedAt: String(Number(silencedAt) || Date.now()),
+          senderDeviceId: cleanSender,
+          reason: String(reason || 'admin_acknowledged')
+        }
+      });
+      if (fcmRes && fcmRes.sent) sentCount++;
+      if (fcmRes && fcmRes.permanentFailure) deadFcm.push(fcmTok);
+    } catch (_) {}
+  }));
+
+  if (deadFcm.length > 0) {
+    await pruneDeadNotificationTargets([], deadFcm, []).catch(() => {});
+  }
+  return { sentCount, targetCount: seenFcm.size };
 }
 
 
@@ -4449,7 +4661,7 @@ const server = http.createServer(async (req, res) => {
                     customerPhone: order.customerPhone || customerSync.extractOrderPhone(order),
                     amount: order.grandTotal || order.total || 0
                   }).catch((err) => ({ sent: false, error: err.message })),
-                  new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), 4500))
+                  new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), 7500))
                 ])
           ]);
 
@@ -4629,7 +4841,7 @@ const server = http.createServer(async (req, res) => {
               customerPhone: order.customerPhone || customerSync.extractOrderPhone(order),
               amount: order.grandTotal || order.total || 0
             }).catch(error => ({ sent: false, error: error.message })),
-            new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), 4500))
+            new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), 7500))
           ])
         ]);
         if (whatsappAuto && whatsappAuto.sent && whatsappAuto.stageKey) {
@@ -4651,6 +4863,53 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Cross-Device Admin Order Ringtone Silence Broadcast Endpoint
+  // When ANY Admin device taps the order notification or clicks Silence Bell, this immediately broadcasts
+  // a high-priority data-only FCM STOP_RING push to ALL Admin devices AND persists silence metadata on latest_orders_feed (0 extra poll reads!).
+  if (reqPath === '/api/admin/silence-order-ring' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => {
+      if (body.length < 16384) body += chunk;
+    });
+    req.on('end', async () => {
+      try {
+        const payload = JSON.parse(body || '{}');
+        const orderId = String(payload.orderId || payload.id || '').trim().slice(0, 64);
+        const senderDeviceId = String(payload.deviceId || payload.senderDeviceId || '').trim().slice(0, 128);
+        const reason = String(payload.reason || 'admin_acknowledged').trim().slice(0, 64);
+        const silencedAt = Date.now();
+
+        recordAdminRingSilenceLocal(orderId, silencedAt);
+
+        const [pushRes] = await Promise.all([
+          Promise.race([
+            dispatchSilenceToAdmins({ orderId, silencedAt, senderDeviceId, reason })
+              .catch((err) => ({ sentCount: 0, error: err.message })),
+            new Promise((resolve) => setTimeout(() => resolve({ sentCount: 0, timedOut: true }), 3500))
+          ]),
+          nutrolixCore.firestorePatchBothDbs('catalogStore/latest_orders_feed', {
+            lastSilencedAt: ADMIN_RING_SILENCE_STATE.lastSilencedAt,
+            lastSilencedOrderId: ADMIN_RING_SILENCE_STATE.lastSilencedOrderId || '',
+            silencedOrderIdsJson: JSON.stringify(ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 30)),
+            updatedAtMillis: silencedAt
+          }).catch(() => null)
+        ]);
+
+        res.writeHead(200, buildLivePollHeadersWithSilence(NO_STORE_JSON_HEADERS));
+        res.end(JSON.stringify({
+          success: true,
+          orderId,
+          silencedAt,
+          broadcast: pushRes
+        }));
+      } catch (err) {
+        res.writeHead(500, NO_STORE_JSON_HEADERS);
+        res.end(JSON.stringify({ success: false, error: err.message || 'Silence broadcast failed.' }));
+      }
+    });
+    return;
+  }
+
   // Ultra-low-read 1-document polling endpoint for Admin App ring service & Admin Panel live delta watcher
   // Cost: 0 Firestore reads on 15s cache hit, or AT MOST 1 single document read (catalogStore/latest_orders_feed) regardless of total order count!
   if (reqPath === '/api/admin/live-orders-poll' && req.method === 'GET') {
@@ -4658,7 +4917,7 @@ const server = http.createServer(async (req, res) => {
     liveShipmentSync.syncAllActiveAwbOrders(getLiveShipmentSyncDeps(), { force: false }).catch(() => {});
     try {
       if (Array.isArray(LIVE_ORDERS_FEED_CACHE.val) && (Date.now() - LIVE_ORDERS_FEED_CACHE.ts) < LIVE_ORDERS_FEED_TTL_MS) {
-        res.writeHead(200, NO_STORE_JSON_HEADERS);
+        res.writeHead(200, buildLivePollHeadersWithSilence(NO_STORE_JSON_HEADERS));
         res.end(JSON.stringify(LIVE_ORDERS_FEED_CACHE.val));
         return;
       }
@@ -4667,6 +4926,7 @@ const server = http.createServer(async (req, res) => {
       // 1. Read ONLY 1 lightweight summary document (1 Firestore read instead of 200+!)
       try {
         const feedDoc = await nutrolixCore.firestoreGetFirstAvailable('catalogStore/latest_orders_feed');
+        hydrateAdminRingSilenceFromFeedDoc(feedDoc);
         if (feedDoc && feedDoc.dataJson) {
           const parsed = JSON.parse(feedDoc.dataJson);
           if (Array.isArray(parsed)) {
@@ -4712,7 +4972,7 @@ const server = http.createServer(async (req, res) => {
       LIVE_ORDERS_FEED_CACHE.val = compact;
       LIVE_ORDERS_FEED_CACHE.ts = Date.now();
 
-      res.writeHead(200, NO_STORE_JSON_HEADERS);
+      res.writeHead(200, buildLivePollHeadersWithSilence(NO_STORE_JSON_HEADERS));
       res.end(JSON.stringify(compact));
     } catch (err) {
       res.writeHead(500, NO_STORE_JSON_HEADERS);
@@ -5660,11 +5920,16 @@ const server = http.createServer(async (req, res) => {
             ]);
 
             // Isolate customer push & admin push so a customer push error can NEVER skip Admin Ring push
+            const payuResolvedPhone = customerSync.extractOrderPhone(confirmedOrder) ||
+              fast2smsWhatsapp.cleanIndianMobile(params.phone || '') || '';
+            if (payuResolvedPhone && !confirmedOrder.customerPhone) {
+              confirmedOrder.customerPhone = payuResolvedPhone;
+            }
             const confirmedCopy = nutrolixCore.buildOrderStatusNotificationCopy(confirmedOrder.orderId, 'Order Confirmed');
             const [, , payuWaOutcome] = await Promise.allSettled([
               dispatchPushToCustomer({
                 uid: confirmedOrder.uid || '',
-                customerPhone: customerSync.extractOrderPhone(confirmedOrder),
+                customerPhone: payuResolvedPhone,
                 customerEmail: customerSync.extractOrderEmail(confirmedOrder) || email || '',
                 orderId: confirmedOrder.orderId,
                 status: 'Order Confirmed',
@@ -5676,16 +5941,19 @@ const server = http.createServer(async (req, res) => {
                 orderId: confirmedOrder.orderId,
                 total: confirmedOrder.grandTotal || Number(amount) || 0,
                 customerName: confirmedOrder.customerName || firstname,
-                customerPhone: customerSync.extractOrderPhone(confirmedOrder),
+                customerPhone: payuResolvedPhone,
                 paymentMethod: confirmedOrder.paymentMethod || 'PayU Online',
                 orderSource: confirmedOrder.orderSource || 'Website'
               }).then(() => {
                 markAdminOrderNotified(confirmedOrder.orderId);
               }),
-              triggerAutoWhatsappForOrder(confirmedOrder, 'Order Confirmed', {
-                customerPhone: customerSync.extractOrderPhone(confirmedOrder),
-                amount: confirmedOrder.grandTotal || Number(amount) || 0
-              })
+              Promise.race([
+                triggerAutoWhatsappForOrder(confirmedOrder, 'Order Confirmed', {
+                  customerPhone: payuResolvedPhone,
+                  amount: confirmedOrder.grandTotal || Number(amount) || 0
+                }),
+                new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), 7500))
+              ])
             ]);
             const payuWaVal = payuWaOutcome && payuWaOutcome.status === 'fulfilled' ? payuWaOutcome.value : null;
             if (payuWaVal && payuWaVal.sent && payuWaVal.stageKey) {
@@ -8078,7 +8346,10 @@ const server = http.createServer(async (req, res) => {
         }
         const reqFresh = String((parsedUrl.query && parsedUrl.query.fresh) || '') === '1';
         const hasWarmCache = CATALOG_MEM_CACHE.has('whatsapp_automation');
-        const settings = await getLiveWhatsappAutomationSettings(reqFresh || !hasWarmCache);
+        const [settings, mergedLogs] = await Promise.all([
+          getLiveWhatsappAutomationSettings(reqFresh || !hasWarmCache),
+          loadMergedRecentWhatsappLogs(reqFresh)
+        ]);
         res.writeHead(200, waHeaders);
         res.end(JSON.stringify({
           success: true,
@@ -8095,7 +8366,7 @@ const server = http.createServer(async (req, res) => {
               widgetId: String(zp.widgetId || '')
             };
           })(),
-          recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs(),
+          recentLogs: mergedLogs,
           liveSyncStatus: liveShipmentSync.getLiveSyncStatus()
         }));
       } catch (err) {
@@ -8130,7 +8401,7 @@ const server = http.createServer(async (req, res) => {
             }
             const savedSettings = await getLiveWhatsappAutomationSettings(true);
             const effectiveSettings = payload.settings
-              ? fast2smsWhatsapp.normalizeWhatsappAutomationSettings(payload.settings, savedSettings)
+              ? fast2smsWhatsapp.normalizeWhatsappAutomationSettings(payload.settings, savedSettings, { touchTimestamp: true })
               : savedSettings;
             const sampleOrder = {
               id: 'NUT-TEST-101',
@@ -8153,43 +8424,77 @@ const server = http.createServer(async (req, res) => {
               isTest: true,
               testMobile
             });
+            // If Test succeeded with settings from the Admin form that were not yet synced in Cloud DB, auto-sync them so live orders immediately use the exact verified template IDs!
+            const savedStage = savedSettings && savedSettings.templates && savedSettings.templates[stageKey];
+            const effStage = effectiveSettings && effectiveSettings.templates && effectiveSettings.templates[stageKey];
+            const shouldAutoSyncTestedSettings = Boolean(
+              testResult.sent &&
+              payload.settings &&
+              effStage && effStage.messageId &&
+              (!savedStage || savedStage.messageId !== effStage.messageId || !savedSettings.enabled)
+            );
+            const postTestTasks = [];
+            if (testResult.logEntry) {
+              postTestTasks.push(persistWhatsappLogToCloud(testResult.logEntry));
+            }
+            if (shouldAutoSyncTestedSettings) {
+              const syncedSettings = { ...effectiveSettings, enabled: true, masterPausedExplicitly: false };
+              postTestTasks.push(
+                writeCatalogDocAndLocal('whatsapp_automation', waFile, syncedSettings).catch(() => null),
+                nutrolixCore.firestorePatchBothDbs('settings/whatsapp_automation', {
+                  key: 'whatsapp_automation',
+                  dataJson: JSON.stringify(syncedSettings),
+                  updatedAt: syncedSettings.updatedAt,
+                  updatedAtMillis: syncedSettings.updatedAtMillis || Date.now()
+                }).catch(() => null)
+              );
+            }
+            if (postTestTasks.length > 0) {
+              await Promise.allSettled(postTestTasks);
+            }
+            const mergedLogs = await loadMergedRecentWhatsappLogs(false);
             res.writeHead(testResult.sent ? 200 : 400, waHeaders);
             res.end(JSON.stringify({
               success: Boolean(testResult.sent),
               result: testResult,
-              recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs()
+              autoSyncedToCloud: shouldAutoSyncTestedSettings,
+              recentLogs: mergedLogs
             }));
             return;
           }
 
           const defaults = fast2smsWhatsapp.buildDefaultWhatsappAutomationSettings();
-          const prevRaw = await readCatalogDocOrFallback('whatsapp_automation', waFile, defaults, { forceFresh: !CATALOG_MEM_CACHE.has('whatsapp_automation') });
-          const prev = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(prevRaw, defaults, { touchTimestamp: false });
-          const incomingSettings = (payload && payload.settings && typeof payload.settings === 'object') ? payload.settings : payload;
-          const normalized = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(incomingSettings, prev, { touchTimestamp: true });
-          // Auto-enable master Auto-Send if Admin turned ON stage templates with Message IDs and did not explicitly switch Master OFF
+          const prev = await getLiveWhatsappAutomationSettings(true);
+          const incomingSettings = (payload && payload.settings && typeof payload.settings === 'object') ? { ...payload.settings } : { ...(payload || {}) };
+          const isExplicitMasterOff = Boolean(payload && payload.explicitMasterToggle === true && incomingSettings.enabled === false);
+          incomingSettings.masterPausedExplicitly = isExplicitMasterOff;
+          const normalized = fast2smsWhatsapp.normalizeWhatsappAutomationSettings(incomingSettings, prev || defaults, { touchTimestamp: true });
           const hasAnyActiveConfiguredStage = Object.values(normalized.templates || {}).some(
             (t) => t && t.enabled && String(t.messageId || '').trim()
           );
-          if (hasAnyActiveConfiguredStage && !normalized.enabled && payload && payload.explicitMasterToggle !== true) {
+          if (hasAnyActiveConfiguredStage && !normalized.enabled && !isExplicitMasterOff) {
             normalized.enabled = true;
+            normalized.masterPausedExplicitly = false;
           }
-          const writeRes = await writeCatalogDocAndLocal('whatsapp_automation', waFile, normalized);
-          // Mirror into settings/whatsapp_automation for dual-path durability
-          nutrolixCore.firestorePatchBothDbs('settings/whatsapp_automation', {
-            key: 'whatsapp_automation',
-            dataJson: JSON.stringify(normalized),
-            updatedAt: normalized.updatedAt,
-            updatedAtMillis: normalized.updatedAtMillis || Date.now()
-          }).catch(() => {});
+          // AWAIT BOTH catalogStore/whatsapp_automation AND settings/whatsapp_automation so Vercel serverless never drops the mirror write!
+          const [writeRes, secWriteRes] = await Promise.all([
+            writeCatalogDocAndLocal('whatsapp_automation', waFile, normalized),
+            nutrolixCore.firestorePatchBothDbs('settings/whatsapp_automation', {
+              key: 'whatsapp_automation',
+              dataJson: JSON.stringify(normalized),
+              updatedAt: normalized.updatedAt,
+              updatedAtMillis: normalized.updatedAtMillis || Date.now()
+            }).catch(() => ({ anySuccess: false }))
+          ]);
+          const mergedLogs = await loadMergedRecentWhatsappLogs(false);
           res.writeHead(200, waHeaders);
           res.end(JSON.stringify({
             success: true,
-            persistedToCloud: Boolean(writeRes && writeRes.persistedToCloud),
+            persistedToCloud: Boolean((writeRes && writeRes.persistedToCloud) || (secWriteRes && secWriteRes.anySuccess)),
             savedAt: normalized.updatedAt,
             settings: normalized,
             apiKeyConfigured: Boolean(String(process.env.FAST2SMS_API_KEY || '').trim()),
-            recentLogs: fast2smsWhatsapp.getRecentWhatsappLogs()
+            recentLogs: mergedLogs
           }));
         } catch (err) {
           res.writeHead(err.statusCode || 400, waHeaders);

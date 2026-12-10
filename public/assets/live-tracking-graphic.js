@@ -572,30 +572,46 @@
     }
 
     var hasAwb = Boolean(String(shipment.awb || order.trackingNumber || order.awb || '').trim());
+    var isInstantFood = isInstantHealthyFoodOrder(order, shipment);
     var etaDateObj = parseAnyDate(shipment.expectedDelivery || order.expectedDelivery);
     var estBase = shippedDateObj || orderedDateObj;
     var ofdOrTodayObj = ofdDateObj || parseAnyDate(order.statusUpdatedAt) || new Date();
-    var fallbackEtaObj = etaDateObj || (estBase ? addDays(estBase, 4) : null);
+    var sameDayObj = orderedDateObj || ofdOrTodayObj || new Date();
+    var sameDayTxt = formatDayMonth(sameDayObj) || 'Today';
+    var fallbackEtaObj = isInstantFood
+      ? sameDayObj
+      : (etaDateObj || (estBase ? addDays(estBase, 4) : null));
 
-    var shippedDateTxt = shippedDateObj
-      ? formatDayMonth(shippedDateObj)
-      : (orderedDateObj ? formatDayMonth(addDays(orderedDateObj, 1)) : 'Soon');
+    if (isInstantFood && !isCancelled && !isFailed && !isRto) {
+      if (stepIdx === 1) headline = 'Preparing Fresh';
+      else if (stepIdx === 2) headline = 'Packed & Ready';
+    }
 
-    var ofdDateTxt = ofdDateObj
-      ? formatDayMonth(ofdDateObj)
-      : (doneCount >= 3 && order.statusUpdatedAt
-          ? formatDayMonth(order.statusUpdatedAt)
-          : (fallbackEtaObj ? formatDayMonth(fallbackEtaObj) : 'Expected'));
+    var shippedDateTxt = isInstantFood
+      ? (doneCount >= 2 ? (formatDayMonth(shippedDateObj || sameDayObj) || sameDayTxt) : sameDayTxt)
+      : (shippedDateObj
+          ? formatDayMonth(shippedDateObj)
+          : (orderedDateObj ? formatDayMonth(addDays(orderedDateObj, 1)) : 'Soon'));
+
+    var ofdDateTxt = isInstantFood
+      ? (doneCount >= 3 ? (formatDayMonth(ofdDateObj || ofdOrTodayObj) || sameDayTxt) : 'Today')
+      : (ofdDateObj
+          ? formatDayMonth(ofdDateObj)
+          : (doneCount >= 3 && order.statusUpdatedAt
+              ? formatDayMonth(order.statusUpdatedAt)
+              : (fallbackEtaObj ? formatDayMonth(fallbackEtaObj) : 'Expected')));
 
     var deliveryDateTxt = deliveredDateObj
       ? formatDayMonth(deliveredDateObj)
       : (doneCount >= 4 && order.statusUpdatedAt
           ? formatDayMonth(order.statusUpdatedAt)
-          : (!hasAwb && !etaDateObj && stepIdx === 3
-              ? (formatDayMonth(ofdOrTodayObj) || 'Today')
-              : (fallbackEtaObj ? formatDayMonth(fallbackEtaObj) : 'Expected')));
+          : (isInstantFood
+              ? 'Today'
+              : (!hasAwb && !etaDateObj && stepIdx === 3
+                  ? (formatDayMonth(ofdOrTodayObj) || 'Today')
+                  : (fallbackEtaObj ? formatDayMonth(fallbackEtaObj) : 'Expected'))));
 
-    // Build top subtitle ("Delivery by Wed, 16 Dec" or "Arriving today" for local/non-AWB OFD)
+    // Build top subtitle (Instant Food: 20-40 mins today; Local non-AWB OFD: Arriving today; Courier: Delivery by date)
     var subtitle = '';
     if (isCancelled) {
       subtitle = order.cancelReason ? String(order.cancelReason) : 'Order cancelled';
@@ -606,6 +622,16 @@
     } else if (doneCount >= 4) {
       var delFull = formatWeekdayDayMonth(deliveredDateObj || order.statusUpdatedAt);
       subtitle = delFull ? ('Delivered on ' + delFull) : 'Delivered successfully';
+    } else if (isInstantFood) {
+      if (stepIdx === 3) {
+        subtitle = 'Instant Delivery • Arriving within 15–20 mins';
+      } else if (stepIdx === 2) {
+        subtitle = 'Freshly packed • Arriving in 15–25 mins';
+      } else if (stepIdx === 1) {
+        subtitle = 'Preparing fresh in kitchen • Est. 20–35 mins';
+      } else {
+        subtitle = 'Instant Delivery • Arriving in 25–40 mins';
+      }
     } else if (!hasAwb && !etaDateObj && stepIdx === 3) {
       var ofdFull = formatWeekdayDayMonth(ofdOrTodayObj);
       subtitle = ofdFull ? ('Arriving today • ' + ofdFull) : 'Arriving today';
@@ -636,6 +662,12 @@
       bubbleCity = latestLocation;
     } else if (doneCount >= 4) {
       bubbleCity = cleanCityName(shipment.destination || addr.city) || 'Delivered';
+    } else if (isInstantFood) {
+      if (doneCount >= 3) {
+        bubbleCity = cleanCityName(shipment.destination || addr.city) || 'Arriving Soon';
+      } else {
+        bubbleCity = 'Nutrolix Kitchen';
+      }
     } else if (doneCount >= 3) {
       bubbleCity = cleanCityName(shipment.destination || addr.city) || 'Local Hub';
     } else if (doneCount === 2) {
@@ -648,6 +680,7 @@
       isCancelled: isCancelled,
       isRto: isRto,
       isFailed: isFailed,
+      isInstantFood: isInstantFood,
       stepIdx: stepIdx,
       doneCount: doneCount,
       truckPct: truckPct,
@@ -658,11 +691,43 @@
       tone: tone,
       milestones: [
         { label: 'Ordered', date: orderedDateTxt, pos: 0, align: 'align-left' },
-        { label: 'Shipped', date: shippedDateTxt, pos: 33.333, align: 'align-center' },
+        { label: isInstantFood ? 'Preparing' : 'Shipped', date: shippedDateTxt, pos: 33.333, align: 'align-center' },
         { label: 'Out for Delivery', date: ofdDateTxt, pos: 66.666, align: 'align-center' },
         { label: isRto ? 'Returning' : 'Delivery', date: deliveryDateTxt, pos: 100, align: 'align-right' }
       ]
     };
+  }
+
+  function isInstantHealthyFoodOrder(order, shipment) {
+    order = order || {};
+    shipment = shipment || {};
+    var hasAwb = Boolean(String(shipment.awb || order.trackingNumber || order.awb || '').trim());
+    if (hasAwb) return false;
+    if (order.isHealthyFood === true || order.isFoodOrder === true || order.instantDelivery === true) return true;
+    var orderMeta = [
+      order.orderType,
+      order.category,
+      order.fulfillmentType,
+      order.deliveryType
+    ].map(function (v) { return String(v || '').toLowerCase(); }).join(' ');
+    if (/healthy.?food|fresh.?kitchen|kitchen|instant|meal|\bfood\b/.test(orderMeta)) return true;
+
+    var items = Array.isArray(order.items) ? order.items : [];
+    var foodCatRe = /healthy.?food|\bfood\b|\bmeal\b|kitchen|beverage|drink|breakfast|lunch|dinner|salad|bowl|dessert|kheer|smoothie|shake/;
+    var foodTitleRe = /\b(kheer|talbeenah|talbina|salad|bowl|smoothie|milkshake|shake|sandwich|wrap|paratha|khichdi|soup|juice|oats|porridge|biryani|thali|paneer|omelette|poha|upma|idli|dosa|chilla|sprouts|chaat|lassi|buttermilk|drink|beverage|meal|fresh kitchen|ready.?to.?eat)\b/i;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i] || {};
+      if (it.isFood === true || it.isHealthyFood === true || Boolean(it.mealId)) return true;
+      var itType = String(it.type || it.source || '').toLowerCase();
+      if (itType === 'food' || itType.indexOf('healthy') >= 0 || itType.indexOf('kitchen') >= 0) return true;
+      var itVariant = String(it.variant || '').toLowerCase();
+      if (itVariant.indexOf('fresh kitchen') >= 0) return true;
+      var itCat = String(it.category || '').toLowerCase();
+      if (itCat && foodCatRe.test(itCat)) return true;
+      var itTitle = String(it.title || it.name || it.mealName || '');
+      if (itTitle && foodTitleRe.test(itTitle)) return true;
+    }
+    return false;
   }
 
   function buildParcelBadgeSvg(info) {
@@ -867,6 +932,7 @@
   global.NutrolixLiveTrackingGraphic = {
     render: render,
     highlightAndScrollTo: highlightAndScrollTo,
+    isInstantHealthyFoodOrder: isInstantHealthyFoodOrder,
     _resolveStageInfo: resolveStageInfo,
     _cleanCityName: cleanCityName,
     _formatDayMonth: formatDayMonth,

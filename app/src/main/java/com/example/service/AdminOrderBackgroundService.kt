@@ -65,6 +65,9 @@ class AdminOrderBackgroundService : Service() {
 
     private val stateLock = Any()
     private val knownOrderIds = mutableSetOf<String>()
+    private val silencedOrderIds = mutableSetOf<String>()
+    @Volatile
+    private var lastRemoteSilencedAtMs = 0L
     @Volatile
     private var prefsLoaded = false
     @Volatile
@@ -73,6 +76,31 @@ class AdminOrderBackgroundService : Service() {
     private var firstSeenAtMs = 0L
     @Volatile
     private var isDirectPollInFlight = false
+
+    fun markOrderSilenced(context: Context, orderId: String?, silencedAtMs: Long = System.currentTimeMillis()) {
+      val appCtx = context.applicationContext
+      synchronized(stateLock) {
+        ensureStateLoadedLocked(appCtx)
+        if (silencedAtMs > lastRemoteSilencedAtMs) {
+          lastRemoteSilencedAtMs = silencedAtMs
+        }
+        val cleanId = orderId?.trim().orEmpty()
+        if (cleanId.isNotBlank()) {
+          silencedOrderIds.add(cleanId)
+          knownOrderIds.add(cleanId)
+          persistStateLocked(appCtx, markSeeded = hasCompletedBaselineSeed)
+        }
+      }
+    }
+
+    fun isOrderSilenced(context: Context, orderId: String?): Boolean {
+      val cleanId = orderId?.trim().orEmpty()
+      if (cleanId.isBlank()) return false
+      synchronized(stateLock) {
+        ensureStateLoadedLocked(context.applicationContext)
+        return silencedOrderIds.contains(cleanId)
+      }
+    }
 
     fun start(context: Context) {
       try {
@@ -211,14 +239,14 @@ class AdminOrderBackgroundService : Service() {
       val appCtx = context.applicationContext
       try {
         // 1. Primary ultra-fast compact endpoint
-        val primaryOrders = fetchOrdersFromEndpoint(LIVE_POLL_URL)
+        val primaryOrders = fetchOrdersFromEndpoint(appCtx, LIVE_POLL_URL)
         if (primaryOrders != null) {
           processIncomingOrders(appCtx, primaryOrders, sourceName = "$sourceName:live_poll")
           return
         }
 
         // 2. Fallback full orders endpoint if compact endpoint fails or returns non-200
-        val fallbackOrders = fetchOrdersFromEndpoint(FALLBACK_ORDERS_URL)
+        val fallbackOrders = fetchOrdersFromEndpoint(appCtx, FALLBACK_ORDERS_URL)
         if (fallbackOrders != null) {
           processIncomingOrders(appCtx, fallbackOrders, sourceName = "$sourceName:fallback_orders")
         }
@@ -229,7 +257,7 @@ class AdminOrderBackgroundService : Service() {
       }
     }
 
-    private fun fetchOrdersFromEndpoint(endpoint: String): List<Order>? {
+    private fun fetchOrdersFromEndpoint(appCtx: Context, endpoint: String): List<Order>? {
       var conn: HttpURLConnection? = null
       return try {
         val sep = if (endpoint.contains("?")) "&" else "?"
@@ -242,6 +270,32 @@ class AdminOrderBackgroundService : Service() {
           setRequestProperty("Cache-Control", "no-cache, no-store")
         }
         if (conn.responseCode != 200) return null
+
+        // Cross-device silence backup via lightweight response headers (zero extra Firestore reads)
+        val remoteSilencedAt = conn.getHeaderField("X-Nutrolix-Silenced-At")?.toLongOrNull() ?: 0L
+        val remoteSilencedCsv = conn.getHeaderField("X-Nutrolix-Silenced-Orders").orEmpty()
+        if (remoteSilencedCsv.isNotBlank()) {
+          remoteSilencedCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.forEach { oid ->
+            markOrderSilenced(appCtx, oid, remoteSilencedAt)
+          }
+        }
+        if (remoteSilencedAt > 0L) {
+          val alarmStarted = OrderAlarmPlayer.getAlarmStartedAtMs()
+          val activeOrderId = OrderAlarmPlayer.getCurrentOrderId()
+          val shouldStopAlarm = OrderAlarmPlayer.isRinging() && (
+            remoteSilencedAt >= (alarmStarted - 2_500L) ||
+              (activeOrderId.isNotBlank() && isOrderSilenced(appCtx, activeOrderId))
+          )
+          if (shouldStopAlarm) {
+            Log.i(TAG, "🔇 Poll backup detected remote silence (at=$remoteSilencedAt) — stopping local alarm")
+            OrderAlarmPlayer.stopOrderAlarm(appCtx)
+            OrderNotificationHelper.cancelAllAdminOrderNotifications(appCtx)
+          }
+          if (remoteSilencedAt > lastRemoteSilencedAtMs) {
+            lastRemoteSilencedAtMs = remoteSilencedAt
+          }
+        }
+
         val text = conn.inputStream.bufferedReader().use { it.readText() }
         val trimmed = text.trim()
         val array: JSONArray = when {
@@ -326,7 +380,7 @@ class AdminOrderBackgroundService : Service() {
         var addedAny = false
         orders.forEach { order ->
           if (order.id.isBlank()) return@forEach
-          val alreadyKnown = knownOrderIds.contains(order.id)
+          val alreadyKnown = knownOrderIds.contains(order.id) || silencedOrderIds.contains(order.id)
           if (!alreadyKnown) {
             knownOrderIds.add(order.id)
             addedAny = true
@@ -349,7 +403,7 @@ class AdminOrderBackgroundService : Service() {
         Log.i(TAG, "🚨 NEW LIVE ORDER DETECTED ($sourceName): #${newest.id} - Triggering Lockscreen Order Alert")
 
         // 1. Play single clean Order Notification Chime & wake screen
-        OrderAlarmPlayer.playOrderAlarm(appCtx)
+        OrderAlarmPlayer.playOrderAlarm(appCtx, newest.id)
 
         // 2. Post visual-only full-screen lockscreen notification (no duplicate sound)
         freshlyTriggered.forEach { newOrder ->
@@ -459,8 +513,13 @@ class AdminOrderBackgroundService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       ACTION_STOP_ALARM -> {
+        val orderId = intent.getStringExtra("order_id").orEmpty().ifBlank { OrderAlarmPlayer.getCurrentOrderId() }
         OrderAlarmPlayer.stopOrderAlarm(applicationContext)
-        OrderNotificationHelper.cancelAdminOrderNotification(applicationContext, intent.getStringExtra("order_id"))
+        OrderNotificationHelper.cancelAllAdminOrderNotifications(applicationContext)
+        if (orderId.isNotBlank()) {
+          OrderNotificationHelper.cancelAdminOrderNotification(applicationContext, orderId)
+        }
+        OrderAlarmPlayer.broadcastSilenceToAllAdminDevices(applicationContext, orderId, "notification_silence_action")
         return START_STICKY
       }
       ACTION_WATCHDOG_POLL -> {

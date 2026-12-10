@@ -943,7 +943,9 @@
         const itemImg = window.nutrolixResolveCatalogImage ? window.nutrolixResolveCatalogImage(itemImgRaw) : (itemImgRaw || 'assets/aistudio/image_6061bdc8.png');
         const firstItemTitle = firstItem ? (firstItem.title || firstItem.name || 'Nutrition Product') : 'Nutrolix Nutrition Item';
 
-        const isFood = (ord.orderType === 'healthy_food' || (ord.items && ord.items.some(i => (i.category || '').toLowerCase().includes('food') || (i.category || '').toLowerCase().includes('meal'))));
+        const isFood = (window.NutrolixLiveTrackingGraphic && typeof window.NutrolixLiveTrackingGraphic.isInstantHealthyFoodOrder === 'function')
+          ? window.NutrolixLiveTrackingGraphic.isInstantHealthyFoodOrder(ord, {})
+          : (ord.orderType === 'healthy_food' || (ord.items && ord.items.some(i => (i.category || '').toLowerCase().includes('food') || (i.category || '').toLowerCase().includes('meal'))));
         const typeBadge = isFood
           ? `<span class="text-[9px] px-2 py-0.5 rounded-full font-black bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">🥗 Fresh Kitchen Meal</span>`
           : `<span class="text-[9px] px-2 py-0.5 rounded-full font-black bg-amber-100 text-amber-900 border border-amber-200 whitespace-nowrap">📦 Packaged Store Order</span>`;
@@ -1398,7 +1400,12 @@
       if (courierEl) courierEl.textContent = knownCourier || 'Nutrolix Logistics';
       if (awbEl) awbEl.textContent = knownAwb || '';
       if (copyBtn) copyBtn.classList.toggle('hidden', !knownAwb);
-      if (etaEl) etaEl.textContent = stLower.includes('deliver') && !stLower.includes('out') ? 'Delivered' : '3–5 Business Days';
+      const isInstantFoodOrd = (window.NutrolixLiveTrackingGraphic && typeof window.NutrolixLiveTrackingGraphic.isInstantHealthyFoodOrder === 'function')
+        ? window.NutrolixLiveTrackingGraphic.isInstantHealthyFoodOrder(order, {})
+        : false;
+      if (etaEl) etaEl.textContent = stLower.includes('deliver') && !stLower.includes('out')
+        ? 'Delivered'
+        : (isInstantFoodOrd ? 'Instant Delivery (20–40 mins)' : '3–5 Business Days');
       if (metaEl) metaEl.textContent = 'Fetching real-time courier scans...';
       if (timelineEl && shouldShowInitially) {
         timelineEl.innerHTML = '<div class="text-[11px] text-slate-400 font-semibold py-2 flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin text-emerald-600"></i><span>Loading live real-time shipment scans...</span></div>';
@@ -1472,10 +1479,15 @@
         if (courierEl) courierEl.textContent = finalCourier;
         if (awbEl) awbEl.textContent = finalAwb || '';
         if (copyBtn) copyBtn.classList.toggle('hidden', !finalAwb);
+        const isInstantFoodFinal = (window.NutrolixLiveTrackingGraphic && typeof window.NutrolixLiveTrackingGraphic.isInstantHealthyFoodOrder === 'function')
+          ? window.NutrolixLiveTrackingGraphic.isInstantHealthyFoodOrder(Object.keys(ord).length ? ord : order, sh)
+          : isInstantFoodOrd;
         if (etaEl) {
           etaEl.textContent = sh.expectedDelivery
             ? sh.expectedDelivery
-            : (stLower.includes('deliver') && !stLower.includes('out') ? 'Delivered' : '3–5 Business Days');
+            : (stLower.includes('deliver') && !stLower.includes('out')
+                ? 'Delivered'
+                : (isInstantFoodFinal ? 'Instant Delivery (20–40 mins)' : '3–5 Business Days'));
         }
 
         if (hasLiveScans) {

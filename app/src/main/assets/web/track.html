@@ -548,9 +548,12 @@
         document.getElementById('resCourierName').textContent = courier;
         document.getElementById('resAwbNumber').textContent = awb;
         document.getElementById('btnCopyAwb').classList.toggle('hidden', !awb);
+        const isInstantFoodTrack = (window.NutrolixLiveTrackingGraphic && typeof window.NutrolixLiveTrackingGraphic.isInstantHealthyFoodOrder === 'function')
+          ? window.NutrolixLiveTrackingGraphic.isInstantHealthyFoodOrder(order, shipment)
+          : false;
         document.getElementById('resEta').textContent = shipment.expectedDelivery
           ? formatDateShort(shipment.expectedDelivery)
-          : (stepIdx === 4 ? 'Delivered' : '3–5 Business Days');
+          : (stepIdx === 4 ? 'Delivered' : (isInstantFoodTrack ? 'Instant Delivery (20–40 mins)' : '3–5 Business Days'));
 
         const timelineHeading = document.getElementById('resTimelineHeading');
         const providerBadge = document.getElementById('resProviderBadge');

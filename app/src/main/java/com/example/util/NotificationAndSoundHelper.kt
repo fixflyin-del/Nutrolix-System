@@ -36,6 +36,7 @@ object OrderNotificationHelper {
 
   // Prevent duplicate notifications for the same order in the current process
   private val notifiedAdminOrderIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+  private val activeAdminNotifIds = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
 
   fun initChannel(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -310,7 +311,9 @@ object OrderNotificationHelper {
       .setAutoCancel(true)
 
     try {
-      NotificationManagerCompat.from(context).notify(("admin_" + order.id).hashCode(), builder.build())
+      val notifId = ("admin_" + order.id).hashCode()
+      activeAdminNotifIds.add(notifId)
+      NotificationManagerCompat.from(context).notify(notifId, builder.build())
     } catch (_: SecurityException) {
       // Handled gracefully if permission denied
     }
@@ -319,7 +322,32 @@ object OrderNotificationHelper {
   fun cancelAdminOrderNotification(context: Context, orderId: String?) {
     if (orderId.isNullOrBlank()) return
     try {
-      NotificationManagerCompat.from(context).cancel(("admin_" + orderId).hashCode())
+      val notifId = ("admin_" + orderId).hashCode()
+      activeAdminNotifIds.remove(notifId)
+      NotificationManagerCompat.from(context).cancel(notifId)
+    } catch (_: Exception) {}
+  }
+
+  fun cancelAllAdminOrderNotifications(context: Context) {
+    try {
+      val nmCompat = NotificationManagerCompat.from(context)
+      val snapshot = synchronized(activeAdminNotifIds) { activeAdminNotifIds.toList() }
+      snapshot.forEach { id ->
+        try { nmCompat.cancel(id) } catch (_: Exception) {}
+      }
+      activeAdminNotifIds.clear()
+
+      // Also clear any admin-channel alerts that survived process restart (never touch foreground monitor id=9076)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.activeNotifications?.forEach { sbn ->
+          val isAdminAlertChannel = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            sbn.notification?.channelId == ADMIN_CHANNEL_ID
+          if (isAdminAlertChannel && sbn.id != 9076) {
+            try { nm.cancel(sbn.tag, sbn.id) } catch (_: Exception) {}
+          }
+        }
+      }
     } catch (_: Exception) {}
   }
 }
@@ -340,10 +368,23 @@ object OrderAlarmPlayer {
 
   @Volatile
   private var isAlarmActive: Boolean = false
+  @Volatile
+  private var currentOrderId: String = ""
+  @Volatile
+  private var alarmStartedAtMs: Long = 0L
+  @Volatile
+  private var lastSilenceBroadcastAtMs: Long = 0L
   private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
+  fun getCurrentOrderId(): String = currentOrderId
+
+  fun getAlarmStartedAtMs(): Long = alarmStartedAtMs
+
   @Synchronized
-  fun playOrderAlarm(context: Context) {
+  fun playOrderAlarm(context: Context, orderId: String = "") {
+    if (orderId.isNotBlank()) {
+      currentOrderId = orderId
+    }
     // If already actively playing our order chime, keep playing smoothly without stuttering/restarting
     if (isAlarmActive && (try { mediaPlayer?.isPlaying == true } catch (_: Exception) { false })) {
       refreshScreenWakeLock(context)
@@ -352,6 +393,10 @@ object OrderAlarmPlayer {
 
     stopOrderAlarm()
     isAlarmActive = true
+    alarmStartedAtMs = System.currentTimeMillis()
+    if (orderId.isNotBlank()) {
+      currentOrderId = orderId
+    }
 
     // 1. Acquire WakeLock to light up / wake the device even if screen is locked
     refreshScreenWakeLock(context)
@@ -568,6 +613,59 @@ object OrderAlarmPlayer {
 
   @Synchronized
   fun isRinging(): Boolean = isAlarmActive
+
+  /**
+   * Broadcasts a cross-device STOP_RING command to the Nutrolix server so every other
+   * Admin phone immediately stops ringing and clears the order alert notification.
+   */
+  fun broadcastSilenceToAllAdminDevices(
+    context: Context,
+    orderId: String = "",
+    reason: String = "admin_device_tap"
+  ) {
+    val appCtx = context.applicationContext
+    val resolvedOrderId = orderId.trim().ifBlank { currentOrderId }
+    val now = System.currentTimeMillis()
+    AdminOrderBackgroundService.markOrderSilenced(appCtx, resolvedOrderId, now)
+
+    if (now - lastSilenceBroadcastAtMs < 1200L) return
+    lastSilenceBroadcastAtMs = now
+
+    val deviceId = try {
+      val prefs = appCtx.getSharedPreferences("nutrolix_admin_fcm_prefs", Context.MODE_PRIVATE)
+      prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+        prefs.edit().putString("device_id", it).apply()
+      }
+    } catch (_: Exception) {
+      ""
+    }
+
+    Thread {
+      var conn: java.net.HttpURLConnection? = null
+      try {
+        val url = java.net.URL("https://nutrolix.in/api/admin/silence-order-ring")
+        conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+          requestMethod = "POST"
+          connectTimeout = 7000
+          readTimeout = 7000
+          doOutput = true
+          setRequestProperty("Content-Type", "application/json")
+        }
+        val body = org.json.JSONObject().apply {
+          put("orderId", resolvedOrderId)
+          put("deviceId", deviceId)
+          put("reason", reason)
+        }.toString()
+        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        Log.i(TAG, "Cross-device silence broadcast sent (order=$resolvedOrderId, reason=$reason, http=$code)")
+      } catch (e: Exception) {
+        Log.w(TAG, "Cross-device silence broadcast notice: ${e.message}")
+      } finally {
+        try { conn?.disconnect() } catch (_: Exception) {}
+      }
+    }.start()
+  }
 }
 
 /**

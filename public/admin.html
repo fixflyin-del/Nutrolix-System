@@ -4182,18 +4182,42 @@
       }, 1800);
     };
 
-    window.acknowledgeActiveAlarm = function() {
+    window._lastSilenceBroadcastMs = 0;
+    window._lastRemoteSilencedAt = 0;
+    window._remoteSilencedOrderIds = new Set();
+
+    window.broadcastAdminRingSilence = function(orderId = '', reason = 'admin_web_ack') {
+      const now = Date.now();
+      if (now - (window._lastSilenceBroadcastMs || 0) < 1200) return;
+      window._lastSilenceBroadcastMs = now;
+      try {
+        const host = window.NUTROLIX_API_HOST || '';
+        const targetId = String(orderId || '').trim() ||
+          ((window.packagedOrders && window.packagedOrders[0] && (window.packagedOrders[0].orderId || window.packagedOrders[0].id)) || '');
+        fetch(host + '/api/admin/silence-order-ring', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: targetId, reason })
+        }).catch(() => {});
+      } catch (_) {}
+    };
+
+    window.acknowledgeActiveAlarm = function(orderId = '', opts = {}) {
       window.unlockAdminAudio();
       if (ringInterval) {
         clearInterval(ringInterval);
         ringInterval = null;
       }
+      const fromRemote = Boolean(opts && opts.fromRemote);
       if (window.NutrolixAdminNativeBridge && typeof window.NutrolixAdminNativeBridge.stopAlarm === "function") {
         try { window.NutrolixAdminNativeBridge.stopAlarm(); } catch (_) {}
       }
       (window.packagedOrders || []).forEach(o => window.acknowledgedOrderIds.add(o.id));
       const banner = document.getElementById('newOrderAlertBanner');
       if (banner) banner.classList.add('hidden');
+      if (!fromRemote) {
+        window.broadcastAdminRingSilence(orderId, 'admin_panel_ack');
+      }
     };
 
     window.toggleSoundAlert = function() {
@@ -4543,6 +4567,23 @@
             const host = window.NUTROLIX_API_HOST || '';
             const res = await fetch(host + '/api/admin/live-orders-poll', { cache: 'no-store' });
             if (!res || !res.ok) return;
+            const remoteSilencedAt = Number(res.headers.get('X-Nutrolix-Silenced-At') || 0) || 0;
+            const remoteSilencedOrdersRaw = String(res.headers.get('X-Nutrolix-Silenced-Orders') || '').trim();
+            if (remoteSilencedOrdersRaw) {
+              remoteSilencedOrdersRaw.split(',').map(s => s.trim()).filter(Boolean).forEach(oid => {
+                window._remoteSilencedOrderIds.add(oid);
+                window.acknowledgedOrderIds.add(oid);
+                window.knownAdminOrderIds.add(oid);
+              });
+            }
+            if (remoteSilencedAt > (window._lastRemoteSilencedAt || 0)) {
+              window._lastRemoteSilencedAt = remoteSilencedAt;
+              const banner = document.getElementById('newOrderAlertBanner');
+              const isWebBannerOpen = Boolean(banner && !banner.classList.contains('hidden'));
+              if (ringInterval || isWebBannerOpen) {
+                window.acknowledgeActiveAlarm('', { fromRemote: true });
+              }
+            }
             const compact = await res.json();
             if (!Array.isArray(compact)) return;
 
@@ -4557,7 +4598,7 @@
               for (const o of compact) {
                 const oid = String(o.id || o.orderId || '').trim();
                 const st = String(o.status || '').toLowerCase();
-                if (oid && !window.knownAdminOrderIds.has(oid) && !window.permanentlyDeletedOrderIds.has(oid) && !['cancelled', 'rejected', 'delivered'].includes(st)) {
+                if (oid && !window.knownAdminOrderIds.has(oid) && !window._remoteSilencedOrderIds.has(oid) && !window.permanentlyDeletedOrderIds.has(oid) && !['cancelled', 'rejected', 'delivered'].includes(st)) {
                   detectedNewOrder = o;
                   break;
                 }
@@ -10538,13 +10579,16 @@
         if (ok && data && data.success) {
           const serverSettings = data.settings || {};
           const localCached = readCachedWaSettings();
+          const countActiveIds = (s) => Object.values((s && s.templates) || {}).filter(t => t && String(t.messageId || '').trim()).length;
+          const serverIdCount = countActiveIds(serverSettings);
+          const localIdCount = countActiveIds(localCached);
           const serverHasData = hasConfiguredWaData(serverSettings);
           const localHasData = hasConfiguredWaData(localCached);
           const serverTs = Number(serverSettings.updatedAtMillis || (serverSettings.updatedAt ? Date.parse(serverSettings.updatedAt) : 0)) || 0;
           const localTs = Number((localCached && (localCached.updatedAtMillis || (localCached.updatedAt ? Date.parse(localCached.updatedAt) : 0))) || 0);
 
           let chosenSettings = serverSettings;
-          if (!serverHasData && serverTs === 0 && localHasData) {
+          if ((!serverHasData && serverTs === 0 && localHasData) || (serverIdCount === 0 && localIdCount > 0)) {
             // Never wipe Admin's permanently saved settings with uninitialized empty defaults — re-sync local back to server!
             chosenSettings = localCached;
             fetchWaAutomationWithAuth('/api/admin/whatsapp-automation', 'POST', { settings: localCached })
@@ -10670,7 +10714,8 @@
         }
         if (ok && data && data.success) {
           if (stEl) {
-            stEl.textContent = `✅ Test WhatsApp sent for "${stageKey}" to ${mobile}!`;
+            const syncNote = data.autoSyncedToCloud ? ' • Auto-synced to Cloud for live orders ✓' : '';
+            stEl.textContent = `✅ Test WhatsApp sent for "${stageKey}" to ${mobile}!${syncNote}`;
             stEl.className = 'text-[11px] font-bold text-emerald-800';
           }
         } else {

@@ -129,8 +129,13 @@ class AdminActivity : ComponentActivity() {
   private fun handleIntentAlarmStop(targetIntent: Intent?) {
     val explicitStop = targetIntent?.getBooleanExtra("stop_alarm_on_open", false) == true
     if (explicitStop) {
+      val orderId = targetIntent?.getStringExtra("order_id").orEmpty().ifBlank { OrderAlarmPlayer.getCurrentOrderId() }
       OrderAlarmPlayer.stopOrderAlarm(this)
-      OrderNotificationHelper.cancelAdminOrderNotification(this, targetIntent?.getStringExtra("order_id"))
+      OrderNotificationHelper.cancelAllAdminOrderNotifications(this)
+      if (orderId.isNotBlank()) {
+        OrderNotificationHelper.cancelAdminOrderNotification(this, orderId)
+      }
+      OrderAlarmPlayer.broadcastSilenceToAllAdminDevices(this, orderId, "notification_tap")
       targetIntent?.removeExtra("stop_alarm_on_open")
     }
   }
@@ -325,7 +330,10 @@ fun NutrolixAdminWebViewApp(
               object {
                 @JavascriptInterface
                 fun stopAlarm() {
+                  val orderId = OrderAlarmPlayer.getCurrentOrderId()
                   OrderAlarmPlayer.stopOrderAlarm(ctx)
+                  OrderNotificationHelper.cancelAllAdminOrderNotifications(ctx)
+                  OrderAlarmPlayer.broadcastSilenceToAllAdminDevices(ctx, orderId, "webview_bridge_stop")
                 }
 
                 @JavascriptInterface
@@ -593,10 +601,13 @@ fun NutrolixAdminWebViewApp(
       if (isAlarmRinging) {
         Button(
           onClick = {
+            val orderId = OrderAlarmPlayer.getCurrentOrderId()
             OrderAlarmPlayer.stopOrderAlarm(context)
+            OrderNotificationHelper.cancelAllAdminOrderNotifications(context)
+            OrderAlarmPlayer.broadcastSilenceToAllAdminDevices(context, orderId, "admin_banner_tap")
             isAlarmRinging = false
             webViewInstance?.evaluateJavascript(
-              "try { if (typeof window.acknowledgeActiveAlarm === 'function') window.acknowledgeActiveAlarm(); } catch(e) {}",
+              "try { if (typeof window.acknowledgeActiveAlarm === 'function') window.acknowledgeActiveAlarm('', { fromRemote: true }); } catch(e) {}",
               null
             )
           },

@@ -96,13 +96,34 @@ class NutrolixFirebaseMessagingService : FirebaseMessagingService() {
     try {
       val data = remoteMessage.data
       val msgType = data["type"] ?: ""
+      val action = data["action"] ?: ""
       val targetRole = data["role"] ?: ""
       val orderId = data["orderId"] ?: ""
+
+      // 1. Cross-Device Admin Ringtone Silence: another Admin device tapped/silenced the order alert
+      val isSilenceRingPush = msgType.equals("ADMIN_SILENCE_RING", ignoreCase = true) ||
+        action.equals("STOP_RING", ignoreCase = true)
+      if (isSilenceRingPush) {
+        val silencedAtMs = data["silencedAt"]?.toLongOrNull() ?: System.currentTimeMillis()
+        Log.i(TAG, "🔇 Cross-device STOP_RING received (order=$orderId) — silencing bell & clearing alerts")
+        AdminOrderBackgroundService.markOrderSilenced(applicationContext, orderId, silencedAtMs)
+        OrderAlarmPlayer.stopOrderAlarm(applicationContext)
+        OrderNotificationHelper.cancelAllAdminOrderNotifications(applicationContext)
+        if (orderId.isNotBlank()) {
+          OrderNotificationHelper.cancelAdminOrderNotification(applicationContext, orderId)
+        }
+        return
+      }
+
       val isAdminOrderPush = msgType == "ADMIN_NEW_ORDER" || targetRole == "admin" ||
         (applicationContext.packageName.contains("admin", ignoreCase = true) && orderId.isNotBlank())
 
       if (isAdminOrderPush) {
         val resolvedOrderId = orderId.ifBlank { "LIVE_${System.currentTimeMillis()}" }
+        if (AdminOrderBackgroundService.isOrderSilenced(applicationContext, resolvedOrderId)) {
+          Log.i(TAG, "Order #$resolvedOrderId already silenced by another Admin device — skipping alarm")
+          return
+        }
         val custName = data["customerName"]?.takeIf { it.isNotBlank() } ?: "Customer"
         val custPhone = data["customerPhone"] ?: ""
         val paymentMethod = data["paymentMethod"]?.takeIf { it.isNotBlank() } ?: "Online"
@@ -125,7 +146,7 @@ class NutrolixFirebaseMessagingService : FirebaseMessagingService() {
           orderTimeMillis = System.currentTimeMillis(),
           deliveryAddress = data["deliveryAddress"] ?: ""
         )
-        OrderAlarmPlayer.playOrderAlarm(applicationContext)
+        OrderAlarmPlayer.playOrderAlarm(applicationContext, resolvedOrderId)
         OrderNotificationHelper.sendAdminNewOrderNotification(applicationContext, adminOrder)
         return
       }
