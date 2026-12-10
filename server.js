@@ -60,6 +60,55 @@ async function triggerAutoWhatsappForOrder(order, rawStatus, extra = {}) {
   }
 }
 
+function escapeCodHtml(val) {
+  return String(val == null ? '' : val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeCodPaymentUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.length > 500) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:') return '';
+    const host = String(u.hostname || '').toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return '';
+    }
+    return u.toString();
+  } catch (_) {
+    return '';
+  }
+}
+
+function isOrderCodMethod(order = {}) {
+  const pm = String(order.paymentMethod || '').toLowerCase();
+  return /cod|cash/i.test(pm) && !/payu|online|upi|card|net.?bank/i.test(pm);
+}
+
+function isOrderPaidStatus(order = {}) {
+  const ps = String(order.paymentStatus || '').toLowerCase().trim();
+  return Boolean(order.codPaidOnline || order.codPaidCash) || /^(paid|success|successful|completed|captured)(\b|\s)/i.test(ps);
+}
+
+function isOrderCodUnpaid(order = {}) {
+  return isOrderCodMethod(order) && !isOrderPaidStatus(order);
+}
+
 // Gemini Model Configuration per gemini-api skill (MANDATORY: gemini-3.5-flash or gemini-3.1-pro-preview)
 const GEMINI_MODEL = 'gemini-3.5-flash';
 
@@ -4039,6 +4088,11 @@ const server = http.createServer(async (req, res) => {
           trackingUrl: safeTrackingUrl || `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(resolvedOrderId || finalAwbVal)}`,
           paymentMethod: String(found.paymentMethod || 'Online Payment'),
           paymentStatus: String(found.paymentStatus || ''),
+          codPaymentMode: String(found.codPaymentMode || ''),
+          codPaymentLink: String(found.codPaymentLink || ''),
+          codPaidOnline: Boolean(found.codPaidOnline),
+          codPaidCash: Boolean(found.codPaidCash),
+          isCodPendingPayment: Boolean(isOrderCodUnpaid(found) && (found.codPaymentLink || String(effectiveOrderStatus).toLowerCase().includes('deliver'))),
           subtotal: Number(found.subtotal || found.grandTotal || found.total || 0),
           discount: Number(found.discount || 0),
           shipping: Number(found.shipping || 0),
@@ -4782,6 +4836,38 @@ const server = http.createServer(async (req, res) => {
         });
 
         const cancelReason = String(payload.reason || payload.cancelReason || '').trim();
+        const reqCodPayMode = String(payload.codPaymentMode || '').trim().toLowerCase();
+        const reqCodCustomLinkRaw = String(payload.codPaymentLink || payload.paymentLink || '').trim();
+        const isExistingCod = isOrderCodMethod(existingOrder || {});
+        const codPayUpdates = {};
+
+        if (isExistingCod && (normStatus.key === 'delivered' || reqCodPayMode)) {
+          if (reqCodPayMode === 'cash_collected') {
+            codPayUpdates.paymentStatus = 'PAID (Cash Collected on Delivery)';
+            codPayUpdates.codPaymentMode = 'cash_collected';
+            codPayUpdates.codPaidCash = true;
+            codPayUpdates.codPaidAt = nowIso;
+            codPayUpdates.codPaymentLink = '';
+            codPayUpdates.codCustomPaymentLink = '';
+          } else if (reqCodPayMode === 'custom_link') {
+            const validCustomUrl = sanitizeCodPaymentUrl(reqCodCustomLinkRaw);
+            if (!validCustomUrl) {
+              res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+              res.end(JSON.stringify({ success: false, error: 'Please enter a valid HTTPS payment link (e.g. https://...).' }));
+              return;
+            }
+            codPayUpdates.codPaymentMode = 'custom_link';
+            codPayUpdates.codCustomPaymentLink = validCustomUrl;
+            codPayUpdates.codPaymentLink = `${nutrolixSeo.SITE_ORIGIN}/pay-cod/${encodeURIComponent(orderId)}`;
+            codPayUpdates.codPayLinkAttachedAt = nowIso;
+          } else if (reqCodPayMode === 'auto_payu' || (normStatus.key === 'delivered' && !isOrderPaidStatus(existingOrder || {}) && payload.attachPayuLink !== false && reqCodPayMode !== 'none')) {
+            codPayUpdates.codPaymentMode = 'auto_payu';
+            codPayUpdates.codCustomPaymentLink = '';
+            codPayUpdates.codPaymentLink = `${nutrolixSeo.SITE_ORIGIN}/pay-cod/${encodeURIComponent(orderId)}`;
+            codPayUpdates.codPayLinkAttachedAt = nowIso;
+          }
+        }
+
         const updatedOrder = {
           ...(existingOrder || {}),
           id: orderId,
@@ -4794,7 +4880,8 @@ const server = http.createServer(async (req, res) => {
           statusUpdatedAt: nowIso,
           ...(courier ? { courier, courierName: courier } : {}),
           ...(trackingNumber ? { trackingNumber } : {}),
-          ...(cancelReason ? { cancelReason } : {})
+          ...(cancelReason ? { cancelReason } : {}),
+          ...codPayUpdates
         };
         delete updatedOrder._docId;
         delete updatedOrder._docName;
@@ -4813,7 +4900,8 @@ const server = http.createServer(async (req, res) => {
           ...(targetPhone ? { customerPhone: targetPhone, verifiedPhone: targetPhone } : {}),
           ...(courier ? { courier, courierName: courier } : {}),
           ...(trackingNumber ? { trackingNumber } : {}),
-          ...(cancelReason ? { cancelReason } : {})
+          ...(cancelReason ? { cancelReason } : {}),
+          ...codPayUpdates
         };
         const [fsRes] = await Promise.all([
           nutrolixCore.firestorePatchBothDbs(`orders/${orderId}`, patchPayload),
@@ -4828,7 +4916,7 @@ const server = http.createServer(async (req, res) => {
           cancelReason
         );
         let logResult = null;
-        if (copy && copy.title) {
+        if (copy && copy.title && !payload.isCodPayOnly) {
           try {
             logResult = await dispatchPushToCustomer({
               uid: targetUid,
@@ -4843,13 +4931,16 @@ const server = http.createServer(async (req, res) => {
           } catch (_) {}
         }
 
+        const hasActiveCodPayLink = Boolean(isOrderCodUnpaid(updatedOrder) && updatedOrder.codPaymentLink);
         const whatsappAutoResult = await triggerAutoWhatsappForOrder(updatedOrder, statusToPersist, {
           customerPhone: targetPhone,
           courier: updatedOrder.courier || courier,
           trackingNumber: updatedOrder.trackingNumber || trackingNumber,
           reason: cancelReason,
           failureReason: normStatus.key === 'delivery_failed' ? (cancelReason || updatedOrder.deliveryFailReason || 'Delivery attempt unsuccessful') : '',
-          statusLabel: copy ? copy.statusLabel : statusToPersist
+          statusLabel: copy ? copy.statusLabel : statusToPersist,
+          codPaymentLink: updatedOrder.codPaymentLink || '',
+          hasCodPayLink: hasActiveCodPayLink
         }).catch(() => ({ sent: false }));
 
         if (whatsappAutoResult && whatsappAutoResult.sent && whatsappAutoResult.stageKey) {
@@ -5377,8 +5468,16 @@ const server = http.createServer(async (req, res) => {
           if (txnDoc && txnDoc.orderId) orderId = String(txnDoc.orderId);
         }
         const safeOrderId = /^[A-Za-z0-9_-]{1,64}$/.test(String(orderId || '')) ? String(orderId) : '';
+        const isCodSettlementTxn = Boolean(txnDoc && txnDoc.isCodSettlement === true);
         if (safeOrderId) {
-          targetOrder = await nutrolixCore.firestoreGetFirstAvailable(`payuPendingOrders/${safeOrderId}`);
+          if (isCodSettlementTxn) {
+            targetOrder = orders.find(o => o.orderId === safeOrderId || o.id === safeOrderId) || null;
+            if (!targetOrder) {
+              targetOrder = await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`);
+            }
+          } else {
+            targetOrder = await nutrolixCore.firestoreGetFirstAvailable(`payuPendingOrders/${safeOrderId}`);
+          }
         }
         // Backward compatibility for payments initiated before this fix.
         if (!targetOrder && orderIdx >= 0) targetOrder = orders[orderIdx];
@@ -5389,13 +5488,58 @@ const server = http.createServer(async (req, res) => {
             targetOrder = legacyOrder;
           }
         }
-        const amountMatches = targetOrder &&
-          Number(targetOrder.amount || targetOrder.grandTotal || targetOrder.total).toFixed(2) === Number(amount).toFixed(2);
+        const expectedAmountNum = Number((isCodSettlementTxn ? (txnDoc.amount || (targetOrder && (targetOrder.grandTotal || targetOrder.total))) : (targetOrder && (targetOrder.amount || targetOrder.grandTotal || targetOrder.total))) || 0);
+        const amountMatches = Boolean(targetOrder && expectedAmountNum > 0 && expectedAmountNum.toFixed(2) === Number(amount).toFixed(2));
+        const txnidMatchesOrder = isCodSettlementTxn
+          ? Boolean(txnDoc && txnDoc.txnid === safeTxnid && String(txnDoc.orderId) === safeOrderId)
+          : Boolean(targetOrder && targetOrder.txnid === safeTxnid);
         const verifiedSuccess = status === 'success' &&
           hashMatches &&
-          Boolean(safeTxnid && safeOrderId && targetOrder && targetOrder.txnid === safeTxnid && amountMatches);
+          Boolean(safeTxnid && safeOrderId && targetOrder && txnidMatchesOrder && amountMatches);
 
-        if (verifiedSuccess) {
+        if (verifiedSuccess && isCodSettlementTxn) {
+          const paidNowIso = new Date().toISOString();
+          const settledOrder = {
+            ...(targetOrder || {}),
+            id: safeOrderId,
+            orderId: safeOrderId,
+            txnid: safeTxnid,
+            payuPaymentId: mihpayid,
+            paymentStatus: 'PAID via PayU India (COD Online)',
+            codPaidOnline: true,
+            codPaidAt: paidNowIso,
+            status: (targetOrder && targetOrder.status) || 'Delivered',
+            statusUpdatedAt: paidNowIso
+          };
+          delete settledOrder._docId;
+          delete settledOrder._docName;
+
+          const existingIdx = orders.findIndex(o => o.orderId === safeOrderId || o.id === safeOrderId);
+          if (existingIdx >= 0) orders[existingIdx] = settledOrder;
+          else orders.unshift(settledOrder);
+          safeWriteJson(ordersFile, orders);
+          invalidateOrdersCaches();
+
+          await Promise.all([
+            nutrolixCore.firestorePatchBothDbs(`orders/${safeOrderId}`, {
+              txnid: safeTxnid,
+              payuPaymentId: mihpayid,
+              paymentStatus: 'PAID via PayU India (COD Online)',
+              codPaidOnline: true,
+              codPaidAt: paidNowIso,
+              statusUpdatedAt: paidNowIso
+            }),
+            publishLatestOrdersFeed(orders).catch(() => null),
+            nutrolixCore.firestorePatchBothDbs(`payuTransactions/${safeTxnid}`, {
+              paymentStatus: 'PAID via PayU India (COD Online)',
+              payuPaymentId: mihpayid,
+              updatedAt: paidNowIso
+            })
+          ]);
+
+          res.writeHead(302, { 'Location': `/track/${encodeURIComponent(safeOrderId)}?codPaid=1` });
+          res.end();
+        } else if (verifiedSuccess) {
           const confirmedNowMs = Date.now();
           const confirmedNowIso = new Date(confirmedNowMs).toISOString();
           const confirmedOrder = {
@@ -5469,21 +5613,26 @@ const server = http.createServer(async (req, res) => {
         } else {
           if (safeOrderId && safeTxnid) {
             const failedAt = new Date().toISOString();
-            await Promise.all([
+            const failPatches = [
               nutrolixCore.firestorePatchBothDbs(`payuTransactions/${safeTxnid}`, {
                 paymentStatus: 'PAYMENT_FAILED',
                 failureReason: String(params.error_Message || params.error || 'Payment cancelled or failed').slice(0, 240),
                 updatedAt: failedAt
-              }),
-              nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${safeOrderId}`, {
-                paymentStatus: 'PAYMENT_FAILED',
-                status: 'Payment Failed',
-                statusUpdatedAt: failedAt
               })
-            ]);
+            ];
+            if (!isCodSettlementTxn) {
+              failPatches.push(
+                nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${safeOrderId}`, {
+                  paymentStatus: 'PAYMENT_FAILED',
+                  status: 'Payment Failed',
+                  statusUpdatedAt: failedAt
+                })
+              );
+            }
+            await Promise.all(failPatches);
             // Only update an old legacy pending record if it was created before
             // pending payments were moved into their own collection.
-            if (orderIdx >= 0 && String(orders[orderIdx].paymentStatus || '').toUpperCase().includes('PENDING')) {
+            if (!isCodSettlementTxn && orderIdx >= 0 && String(orders[orderIdx].paymentStatus || '').toUpperCase().includes('PENDING')) {
               orders[orderIdx].paymentStatus = 'PAYMENT_FAILED';
               orders[orderIdx].status = 'Payment Failed';
               orders[orderIdx].statusUpdatedAt = failedAt;
@@ -5495,7 +5644,11 @@ const server = http.createServer(async (req, res) => {
               });
             }
           }
-          res.writeHead(302, { 'Location': `/cart.html?payment=failed&reason=${encodeURIComponent(params.error_Message || 'Payment cancelled or failed')}` });
+          if (isCodSettlementTxn && safeOrderId) {
+            res.writeHead(302, { 'Location': `/pay-cod/${encodeURIComponent(safeOrderId)}?payment=failed&reason=${encodeURIComponent(params.error_Message || 'Payment cancelled or failed')}` });
+          } else {
+            res.writeHead(302, { 'Location': `/cart.html?payment=failed&reason=${encodeURIComponent(params.error_Message || 'Payment cancelled or failed')}` });
+          }
           res.end();
         }
       } catch (err) {
@@ -5503,6 +5656,220 @@ const server = http.createServer(async (req, res) => {
         res.end();
       }
     });
+    return;
+  }
+
+  // Endpoint 3: Direct Hosted PayU COD Payment Page (/pay-cod/<ORDER_ID>)
+  if (req.method === 'GET' && (reqPath === '/pay-cod' || reqPath.startsWith('/pay-cod/'))) {
+    try {
+      const rawSlug = reqPath.startsWith('/pay-cod/')
+        ? decodeURIComponent(reqPath.slice('/pay-cod/'.length)).split('/')[0]
+        : String(urlObj.searchParams.get('orderId') || urlObj.searchParams.get('id') || '').trim();
+      const safeOrderId = /^[A-Za-z0-9_-]{1,64}$/.test(rawSlug) ? rawSlug : '';
+      const htmlHeaders = {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        'X-Robots-Tag': 'noindex, nofollow'
+      };
+
+      const renderCodNoticePage = (title, heading, message, btnText, btnHref, tone = 'emerald') => {
+        const bgAccent = tone === 'rose' ? '#BE123C' : '#0F3E2E';
+        const pillBg = tone === 'rose' ? '#FFF1F2' : '#ECFDF5';
+        const pillColor = tone === 'rose' ? '#BE123C' : '#047857';
+        return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${escapeCodHtml(title)} – Nutrolix</title><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box}.card{max-width:420px;width:100%;background:#fff;border-radius:24px;border:1px solid #E2E8F0;box-shadow:0 16px 40px -12px rgba(15,23,42,.12);overflow:hidden}.top{background:${bgAccent};color:#fff;padding:22px 24px;text-align:center}.body{padding:24px;text-align:center}.badge{display:inline-block;padding:6px 14px;border-radius:999px;background:${pillBg};color:${pillColor};font-weight:800;font-size:12px;margin-bottom:12px}.btn{display:inline-block;margin-top:18px;padding:13px 24px;border-radius:14px;background:#0F3E2E;color:#fff;text-decoration:none;font-weight:800;font-size:14px}</style></head><body><div class="card"><div class="top"><div style="font-weight:900;font-size:18px;letter-spacing:-.02em">NUTROLIX</div><div style="font-size:11px;opacity:.85;margin-top:2px">Secure COD Online Payment</div></div><div class="body"><span class="badge">${escapeCodHtml(title)}</span><h1 style="margin:0 0 8px;font-size:20px;font-weight:900">${escapeCodHtml(heading)}</h1><p style="margin:0;font-size:13px;line-height:1.5;color:#475569">${escapeCodHtml(message)}</p><a class="btn" href="${escapeCodHtml(btnHref)}">${escapeCodHtml(btnText)}</a></div></div></body></html>`;
+      };
+
+      if (!safeOrderId) {
+        res.writeHead(400, htmlHeaders);
+        res.end(renderCodNoticePage('Invalid Link', 'Order ID Missing', 'Please open the Pay Now button directly from your Nutrolix WhatsApp update or Order Tracking page.', 'Track Your Order', '/track', 'rose'));
+        return;
+      }
+
+      const ordersFile = path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json');
+      let orders = safeReadJson(ordersFile, []);
+      if (!Array.isArray(orders)) orders = [];
+      let order = orders.find(o => o.orderId === safeOrderId || o.id === safeOrderId) || null;
+      if (!order) {
+        order = await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`);
+      }
+      if (!order) {
+        res.writeHead(404, htmlHeaders);
+        res.end(renderCodNoticePage('Not Found', 'Order Not Found', `We could not find order #${safeOrderId}. Please check your order link or contact Nutrolix Support.`, 'Go to Track Order', '/track', 'rose'));
+        return;
+      }
+
+      const statusLow = String(order.status || '').toLowerCase();
+      if (statusLow.includes('cancel') || statusLow.includes('reject')) {
+        res.writeHead(400, htmlHeaders);
+        res.end(renderCodNoticePage('Order Cancelled', `Order #${safeOrderId} Cancelled`, 'This order was cancelled, so no payment is needed.', 'View Order Status', `/track/${encodeURIComponent(safeOrderId)}`, 'rose'));
+        return;
+      }
+
+      if (isOrderPaidStatus(order) || !isOrderCodMethod(order)) {
+        const paidAmt = Math.round(Number(order.grandTotal || order.total || 0)).toLocaleString('en-IN');
+        res.writeHead(200, htmlHeaders);
+        res.end(renderCodNoticePage('Payment Completed ✓', 'Already Paid!', `Payment of ₹${paidAmt} for Order #${safeOrderId} is already confirmed. Thank you for choosing Nutrolix!`, 'Track / View Order', `/track/${encodeURIComponent(safeOrderId)}`, 'emerald'));
+        return;
+      }
+
+      // If Admin attached a custom HTTPS payment link, redirect customer directly to that validated URL
+      if (order.codPaymentMode === 'custom_link' && order.codCustomPaymentLink) {
+        const safeCustomUrl = sanitizeCodPaymentUrl(order.codCustomPaymentLink);
+        if (safeCustomUrl) {
+          res.writeHead(302, {
+            'Location': safeCustomUrl,
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+            'X-Robots-Tag': 'noindex, nofollow'
+          });
+          res.end();
+          return;
+        }
+      }
+
+      // Authoritative Server-Side COD Payable Amount & PayU Signed Checkout Form
+      const numericAmount = Number(order.grandTotal || order.total || 0);
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        res.writeHead(400, htmlHeaders);
+        res.end(renderCodNoticePage('Amount Error', 'Unable to Prepare Payment', 'Order payable amount could not be verified. Please contact Nutrolix Support on WhatsApp.', 'Track Order', `/track/${encodeURIComponent(safeOrderId)}`, 'rose'));
+        return;
+      }
+
+      const amount = numericAmount.toFixed(2);
+      const cleanOrderToken = String(safeOrderId).replace(/[^A-Za-z0-9]/g, '').slice(-8) || 'ORDER';
+      const txnid = ('NTXCOD_' + cleanOrderToken + '_' + crypto.randomBytes(4).toString('hex').toUpperCase()).slice(0, 25);
+
+      const sanitizePayuField = (val, fallback, maxLen) => {
+        const cleaned = String(val || '')
+          .replace(/[|\r\n]+/g, ' ')
+          .replace(/[^A-Za-z0-9 .,()-]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, maxLen);
+        return cleaned || fallback;
+      };
+      const itemsList = Array.isArray(order.items) ? order.items : [];
+      const rawProductInfo = itemsList.length
+        ? itemsList.map(i => i.title || i.name || 'Nutrolix Item').join(', ')
+        : `Nutrolix COD Order ${safeOrderId}`;
+      const productinfo = sanitizePayuField(`COD ${safeOrderId} ${rawProductInfo}`, `Nutrolix COD ${safeOrderId}`, 80);
+
+      const resolvedName = nutrolixCore.pickBestCustomerName(
+        order.deliveryAddress && order.deliveryAddress.name,
+        order.customer && order.customer.name,
+        order.customerName
+      );
+      const firstname = sanitizePayuField((resolvedName.split(/\s+/)[0] || 'Customer'), 'Customer', 32).replace(/[^A-Za-z0-9]/g, '') || 'Customer';
+      const rawEmail = customerSync.extractOrderEmail(order);
+      const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : 'customer@nutrolix.in';
+      const phone = customerSync.extractOrderPhone(order) || '9076254354';
+
+      const hashString = `${PAYU_KEY}|${txnid}|${amount}|${productinfo}|${firstname}|${email}|||||||||||${PAYU_SALT}`;
+      const hash = crypto.createHash('sha512').update(hashString).digest('hex');
+
+      const rawHost = String(req.headers['host'] || '').trim().toLowerCase();
+      const isAllowedHost = /^(?:(?:www\.)?nutrolix\.in|[a-z0-9-]+\.run\.app|(?:localhost|127\.0\.0\.1)(?::\d{2,5})?)$/.test(rawHost);
+      const isLocalHost = /^(?:localhost|127\.0\.0\.1)(?::\d{2,5})?$/.test(rawHost);
+      const baseUrl = isAllowedHost
+        ? `${isLocalHost ? 'http' : 'https'}://${rawHost}`
+        : nutrolixSeo.SITE_ORIGIN;
+      const surl = `${baseUrl}/api/payu/response`;
+      const furl = `${baseUrl}/api/payu/response`;
+
+      const txnRecord = {
+        txnid,
+        orderId: safeOrderId,
+        uid: String(order.uid || nutrolixCore.canonicalCustomerUid(phone) || ''),
+        customerPhone: phone,
+        customerEmail: normalizeEmail(email),
+        amount,
+        isCodSettlement: true,
+        paymentStatus: 'PAYMENT_PENDING',
+        createdAt: new Date().toISOString()
+      };
+      const saveTxnRes = await nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, txnRecord);
+      if (!saveTxnRes || !saveTxnRes.anySuccess) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        await nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, txnRecord);
+      }
+
+      const failedFlag = urlObj.searchParams.get('payment') === 'failed';
+      const failedReason = String(urlObj.searchParams.get('reason') || '').trim().slice(0, 160);
+      const displayAmt = Math.round(numericAmount).toLocaleString('en-IN');
+      const itemsPreview = itemsList.slice(0, 3).map(it => `${it.title || it.name || 'Item'} × ${Number(it.quantity || 1)}`).join(', ');
+
+      const checkoutHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pay ₹${escapeCodHtml(displayAmt)} – Nutrolix Order #${escapeCodHtml(safeOrderId)}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #F1F5F9; color: #0F172A; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 18px; }
+    .card { width: 100%; max-width: 430px; background: #FFFFFF; border-radius: 26px; border: 1px solid #E2E8F0; box-shadow: 0 20px 50px -15px rgba(15, 23, 42, 0.16); overflow: hidden; }
+    .hero { background: linear-gradient(135deg, #0F3E2E 0%, #064E3B 65%, #065F46 100%); color: #FFFFFF; padding: 24px 22px 20px; text-align: center; }
+    .hero-brand { font-size: 13px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #A7F3D0; }
+    .hero-amt { font-size: 38px; font-weight: 900; letter-spacing: -0.03em; margin: 8px 0 4px; }
+    .hero-sub { font-size: 12px; color: #D1FAE5; font-weight: 600; }
+    .body { padding: 22px; }
+    .alert { background: #FFF1F2; border: 1px solid #FECDD3; color: #9F1239; border-radius: 14px; padding: 11px 13px; font-size: 12px; font-weight: 700; margin-bottom: 14px; }
+    .box { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 16px; padding: 13px 15px; margin-bottom: 18px; font-size: 13px; }
+    .row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed #E2E8F0; }
+    .row:last-child { border-bottom: 0; }
+    .lbl { color: #64748B; font-weight: 600; }
+    .val { color: #0F172A; font-weight: 800; text-align: right; }
+    .btn { width: 100%; border: 0; cursor: pointer; padding: 15px 18px; border-radius: 16px; background: linear-gradient(135deg, #059669 0%, #047857 100%); color: #FFFFFF; font-size: 15px; font-weight: 900; box-shadow: 0 10px 24px -6px rgba(5, 150, 105, 0.45); display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .btn:active { transform: scale(0.985); }
+    .sub-link { display: block; text-align: center; margin-top: 14px; font-size: 12px; font-weight: 700; color: #0F3E2E; text-decoration: none; }
+    .trust { text-align: center; margin-top: 14px; font-size: 11px; color: #64748B; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="hero">
+      <div class="hero-brand">Nutrolix Wellness • COD Payment</div>
+      <div class="hero-amt">₹${escapeCodHtml(displayAmt)}</div>
+      <div class="hero-sub">Order #${escapeCodHtml(safeOrderId)} • Secure PayU India Checkout</div>
+    </div>
+    <div class="body">
+      ${failedFlag ? `<div class="alert">Payment could not be completed${failedReason ? ': ' + escapeCodHtml(failedReason) : ''}. Tap the button below to try again.</div>` : ''}
+      <div class="box">
+        <div class="row"><span class="lbl">Customer</span><span class="val">${escapeCodHtml(firstname)}</span></div>
+        <div class="row"><span class="lbl">Order ID</span><span class="val">#${escapeCodHtml(safeOrderId)}</span></div>
+        ${itemsPreview ? `<div class="row"><span class="lbl">Items</span><span class="val" style="font-size:12px;font-weight:700">${escapeCodHtml(itemsPreview)}</span></div>` : ''}
+        <div class="row"><span class="lbl">Payable COD Total</span><span class="val" style="color:#047857">₹${escapeCodHtml(displayAmt)}</span></div>
+      </div>
+
+      <form id="payuCodForm" method="POST" action="${escapeCodHtml(PAYU_PAYMENT_URL)}">
+        <input type="hidden" name="key" value="${escapeCodHtml(PAYU_KEY)}">
+        <input type="hidden" name="txnid" value="${escapeCodHtml(txnid)}">
+        <input type="hidden" name="amount" value="${escapeCodHtml(amount)}">
+        <input type="hidden" name="productinfo" value="${escapeCodHtml(productinfo)}">
+        <input type="hidden" name="firstname" value="${escapeCodHtml(firstname)}">
+        <input type="hidden" name="email" value="${escapeCodHtml(email)}">
+        <input type="hidden" name="phone" value="${escapeCodHtml(phone)}">
+        <input type="hidden" name="surl" value="${escapeCodHtml(surl)}">
+        <input type="hidden" name="furl" value="${escapeCodHtml(furl)}">
+        <input type="hidden" name="hash" value="${escapeCodHtml(hash)}">
+        <button type="submit" id="btnPayCodNow" class="btn">
+          <span>Pay ₹${escapeCodHtml(displayAmt)} Now (UPI / GPay / Card)</span>
+        </button>
+      </form>
+
+      <a class="sub-link" href="/track/${encodeURIComponent(safeOrderId)}">← View / Track Order Details</a>
+      <div class="trust">🔒 100% Secure Payment powered by PayU India</div>
+    </div>
+  </div>
+  ${failedFlag ? '' : `<script>setTimeout(function(){ var f=document.getElementById('payuCodForm'); if(f){ f.submit(); } }, 1100);</script>`}
+</body>
+</html>`;
+
+      res.writeHead(200, htmlHeaders);
+      res.end(checkoutHtml);
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Unable to launch PayU checkout right now. Please try again.');
+    }
     return;
   }
 
@@ -7627,7 +7994,8 @@ const server = http.createServer(async (req, res) => {
               orderId: 'NUT-TEST-101',
               customerName: 'Nutrolix Test',
               grandTotal: 499,
-              paymentMethod: 'Online Payment',
+              paymentMethod: stageKey === 'delivered_cod' ? 'Cash on Delivery (COD)' : 'Online Payment',
+              codPaymentLink: `${nutrolixSeo.SITE_ORIGIN}/pay-cod/NUT-TEST-101`,
               status: stageKey,
               courier: 'Delhivery Express',
               trackingNumber: 'ZP123456789IN',

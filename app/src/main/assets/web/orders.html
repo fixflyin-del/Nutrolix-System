@@ -376,6 +376,34 @@
             
             <!-- Real-Time Animated Shipment Tracking Graphic -->
             <div id="orderLiveTrackingGraphic"></div>
+
+            <!-- COD Paid Online Confirmation Banner -->
+            <div id="orderCodPaidBanner" class="hidden mt-3 rounded-2xl bg-emerald-50 border border-emerald-300 p-3.5 flex items-center gap-3">
+              <span class="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-sm shrink-0">
+                <i class="fa-solid fa-circle-check"></i>
+              </span>
+              <div class="min-w-0">
+                <p class="text-xs font-black text-emerald-950">COD Payment Confirmed ✓</p>
+                <p id="orderCodPaidBannerSub" class="text-[11px] font-semibold text-emerald-800">Your COD order payment has been received.</p>
+              </div>
+            </div>
+
+            <!-- COD Direct PayU Pay Now Card -->
+            <div id="orderCodPayNowCard" class="hidden mt-3 rounded-2xl bg-gradient-to-r from-amber-50 via-emerald-50/70 to-emerald-50 border-2 border-emerald-300 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-start gap-2.5 min-w-0">
+                <span class="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center text-sm shrink-0 shadow">
+                  <i class="fa-solid fa-indian-rupee-sign"></i>
+                </span>
+                <div class="min-w-0">
+                  <p class="text-xs sm:text-sm font-black text-slate-900">Pay Your COD Order Online</p>
+                  <p id="orderCodPayNowSub" class="text-[11px] font-semibold text-slate-600">Instant UPI, GPay, PhonePe &amp; Card payment via PayU India.</p>
+                </div>
+              </div>
+              <a id="orderCodPayNowBtn" href="#" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] text-white font-black text-xs shadow-md flex items-center justify-center gap-1.5 shrink-0 transition">
+                <i class="fa-solid fa-lock text-[11px]"></i>
+                <span id="orderCodPayNowBtnText">Pay Now</span>
+              </a>
+            </div>
           </div>
 
           <!-- Automatic Real-Time Courier Tracking Card (Zero AWB Input Needed from Customer) -->
@@ -1044,6 +1072,45 @@
       window.__renderActiveOrderGraphic = renderOrderGraphic;
       renderOrderGraphic(null);
 
+      const syncOrderCodPayBanner = (liveOrderObj) => {
+        const merged = { ...order, ...(liveOrderObj || {}) };
+        const pmLow = String(merged.paymentMethod || '').toLowerCase();
+        const psLow = String(merged.paymentStatus || '').toLowerCase();
+        const isCodOrd = /cod|cash/i.test(pmLow) && !/payu|online|upi|card|net.?bank/i.test(pmLow);
+        const isCodPaid = Boolean(merged.codPaidOnline || merged.codPaidCash) || (isCodOrd && /^(paid|success|successful|completed|captured)\b/i.test(psLow));
+        const stLow = String(merged.status || '').toLowerCase();
+        const showPayCard = Boolean(!isCancelledSt && isCodOrd && !isCodPaid && (merged.codPaymentLink || merged.isCodPendingPayment || stLow.includes('deliver')) && Number(merged.grandTotal || merged.total || 0) > 0);
+        const paidBanner = document.getElementById('orderCodPaidBanner');
+        const payCard = document.getElementById('orderCodPayNowCard');
+        if (paidBanner) {
+          paidBanner.classList.toggle('hidden', !(isCodOrd && isCodPaid));
+          if (isCodOrd && isCodPaid) {
+            const sub = document.getElementById('orderCodPaidBannerSub');
+            if (sub) {
+              sub.textContent = merged.codPaidCash
+                ? 'Cash collected on delivery. Thank you for ordering from Nutrolix!'
+                : 'Paid online via PayU India. Thank you for ordering from Nutrolix!';
+            }
+          }
+        }
+        if (payCard) {
+          payCard.classList.toggle('hidden', !showPayCard);
+          if (showPayCard) {
+            const amtTxt = '₹' + Math.round(Number(merged.grandTotal || merged.total || 0)).toLocaleString('en-IN');
+            const payBase = window.NUTROLIX_API_HOST || (window.location.protocol === 'file:' ? 'https://nutrolix.in' : '');
+            const payHref = `${payBase}/pay-cod/${encodeURIComponent(merged.orderId || merged.id || orderId)}`;
+            const btn = document.getElementById('orderCodPayNowBtn');
+            const btnTxt = document.getElementById('orderCodPayNowBtnText');
+            const sub = document.getElementById('orderCodPayNowSub');
+            if (btn) btn.setAttribute('href', payHref);
+            if (btnTxt) btnTxt.textContent = `Pay ${amtTxt} Now`;
+            if (sub) sub.textContent = `Payable COD Total: ${amtTxt} • Secure PayU India (UPI / GPay / Cards).`;
+          }
+        }
+      };
+      window.__syncActiveOrderCodPayBanner = syncOrderCodPayBanner;
+      syncOrderCodPayBanner(null);
+
       const ordIdText = order.id || order.orderId;
       window.__activeTrackedOrderObj = order;
       const trackBtn = document.getElementById('btnOpenLiveCourierTrack');
@@ -1394,6 +1461,9 @@
         }
         if (typeof window.__renderActiveOrderGraphic === 'function') {
           window.__renderActiveOrderGraphic(sh);
+        }
+        if (typeof window.__syncActiveOrderCodPayBanner === 'function') {
+          window.__syncActiveOrderCodPayBanner(ord);
         }
 
         window.__inlineTrackedAwbValue = finalAwb;

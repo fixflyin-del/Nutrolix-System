@@ -125,6 +125,34 @@
           <!-- Real-Time Animated Shipment Tracking Graphic -->
           <div id="resLiveTrackingGraphic"></div>
 
+          <!-- COD Paid Online Confirmation Banner -->
+          <div id="resCodPaidBanner" class="hidden rounded-2xl bg-emerald-50 border border-emerald-300 p-4 flex items-center gap-3">
+            <span class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-base shrink-0 shadow-xs">
+              <i class="fa-solid fa-circle-check"></i>
+            </span>
+            <div class="min-w-0">
+              <p class="text-xs sm:text-sm font-black text-emerald-950">COD Payment Received Successfully ✓</p>
+              <p id="resCodPaidSub" class="text-[11px] font-semibold text-emerald-800 mt-0.5">Thank you! Your COD order payment is confirmed.</p>
+            </div>
+          </div>
+
+          <!-- COD Direct PayU Pay Now Card (Shown for unpaid COD orders with Pay Now link) -->
+          <div id="resCodPayNowCard" class="hidden rounded-2xl bg-gradient-to-r from-amber-50 via-emerald-50/70 to-emerald-50 border-2 border-emerald-300 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div class="flex items-start gap-3 min-w-0">
+              <span class="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center text-base shrink-0 shadow">
+                <i class="fa-solid fa-indian-rupee-sign"></i>
+              </span>
+              <div class="min-w-0">
+                <p class="text-xs sm:text-sm font-black text-slate-900">Pay Your COD Order Online</p>
+                <p id="resCodPayNowSub" class="text-[11px] font-semibold text-slate-600 mt-0.5">Pay securely via PayU India (UPI, GPay, PhonePe, Cards, NetBanking).</p>
+              </div>
+            </div>
+            <a id="resCodPayNowBtn" href="#" class="w-full sm:w-auto px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] text-white font-black text-xs sm:text-sm shadow-md shadow-emerald-700/25 flex items-center justify-center gap-2 shrink-0 transition">
+              <i class="fa-solid fa-lock text-xs"></i>
+              <span id="resCodPayNowBtnText">Pay Now</span>
+            </a>
+          </div>
+
           <!-- Live Origin -> Destination Route Strip (Shown when courier reports route) -->
           <div id="resRouteStrip" class="hidden rounded-2xl bg-emerald-50/70 border border-emerald-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex items-center gap-2 font-black text-emerald-950">
@@ -462,6 +490,39 @@
                 window.NutrolixLiveTrackingGraphic.highlightAndScrollTo(target);
               }
             });
+          }
+        }
+
+        // Direct PayU COD Payment Card & Paid Confirmation Banner
+        const codPaidBanner = document.getElementById('resCodPaidBanner');
+        const codPayCard = document.getElementById('resCodPayNowCard');
+        const urlCodPaidFlag = new URLSearchParams(window.location.search).get('codPaid') === '1';
+        const isCodPaidDone = Boolean(urlCodPaidFlag || order.codPaidOnline || order.codPaidCash);
+        const showCodPayNow = Boolean(!isCancelled && !isCodPaidDone && order.isCodPendingPayment && Number(order.grandTotal || 0) > 0);
+        if (codPaidBanner) {
+          codPaidBanner.classList.toggle('hidden', !isCodPaidDone);
+          if (isCodPaidDone) {
+            const sub = document.getElementById('resCodPaidSub');
+            if (sub) {
+              const paidAmtTxt = Number(order.grandTotal || 0) > 0 ? ('₹' + Math.round(Number(order.grandTotal)).toLocaleString('en-IN') + ' ') : '';
+              sub.textContent = order.codPaidCash
+                ? `Payment ${paidAmtTxt}collected in cash on delivery. Thank you for ordering from Nutrolix!`
+                : `Online payment ${paidAmtTxt}confirmed via PayU India. Thank you for ordering from Nutrolix!`;
+            }
+          }
+        }
+        if (codPayCard) {
+          codPayCard.classList.toggle('hidden', !showCodPayNow);
+          if (showCodPayNow) {
+            const codAmtStr = '₹' + Math.round(Number(order.grandTotal || 0)).toLocaleString('en-IN');
+            const payHost = window.NUTROLIX_API_HOST || '';
+            const safePayHref = `${payHost}/pay-cod/${encodeURIComponent(order.orderId || order.id)}`;
+            const btnEl = document.getElementById('resCodPayNowBtn');
+            const btnTxtEl = document.getElementById('resCodPayNowBtnText');
+            const subEl = document.getElementById('resCodPayNowSub');
+            if (btnEl) btnEl.setAttribute('href', safePayHref);
+            if (btnTxtEl) btnTxtEl.textContent = `Pay ${codAmtStr} Now`;
+            if (subEl) subEl.textContent = `Payable COD Amount: ${codAmtStr} • Instant UPI, GPay, PhonePe & Card via PayU.`;
           }
         }
 

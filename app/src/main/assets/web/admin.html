@@ -1000,10 +1000,15 @@
                 <button type="button" onclick="window.copyWaToken('{awb}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{awb}</button>
                 <button type="button" onclick="window.copyWaToken('{tracking_url}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{tracking_url}</button>
                 <button type="button" onclick="window.copyWaToken('{tracking_slug}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{tracking_slug}</button>
+                <button type="button" onclick="window.copyWaToken('{pay_url}')" class="px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold cursor-pointer">{pay_url}</button>
+                <button type="button" onclick="window.copyWaToken('{pay_slug}')" class="px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold cursor-pointer">{pay_slug}</button>
                 <button type="button" onclick="window.copyWaToken('{failure_reason}')" class="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold cursor-pointer">{failure_reason}</button>
                 <button type="button" onclick="window.copyWaToken('{courier_location}')" class="px-2 py-0.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold cursor-pointer">{courier_location}</button>
                 <button type="button" onclick="window.copyWaToken('{cancel_reason}')" class="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">{cancel_reason}</button>
               </div>
+              <p class="text-[10px] text-amber-900 bg-amber-50 border border-amber-200/80 rounded-xl px-2.5 py-1.5 mt-2 font-semibold leading-snug">
+                <i class="fa-solid fa-credit-card mr-1 text-amber-700"></i><strong>COD Track + Pay Now (2 Buttons):</strong> In Fast2SMS template for <code class="font-mono font-bold">delivered_cod</code>, add Button 1 = <code class="font-mono">https://nutrolix.in/track/{{1}}</code> (Track Order) and Button 2 = <code class="font-mono">https://nutrolix.in/pay-cod/{{1}}</code> (Pay Now), then set Button Variable to <code class="font-mono font-bold">{tracking_slug}|{pay_slug}</code>.
+              </p>
             </div>
 
             <!-- 7 Order Stage Cards (including Automatic Delivery Failed / NDR) -->
@@ -2287,6 +2292,50 @@
         <div>
           <label for="statusConfirmCourierInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-teal-900 mb-1">Courier Partner <span class="text-teal-700/70 font-semibold normal-case">(Optional)</span></label>
           <input type="text" id="statusConfirmCourierInput" autocomplete="off" maxlength="64" placeholder="e.g. Delhivery, Xpressbees, BlueDart, ZipyPost" class="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-teal-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500">
+        </div>
+      </div>
+
+      <!-- COD Payment Link / Direct PayU Option (Shown automatically when marking an unpaid COD order Delivered) -->
+      <div id="statusConfirmCodPaySection" class="hidden bg-amber-50/90 border border-amber-200 rounded-2xl p-3.5 mb-5 space-y-2.5">
+        <div class="flex items-center gap-2">
+          <span class="w-6 h-6 rounded-lg bg-amber-600 text-white flex items-center justify-center text-[11px] shrink-0">
+            <i class="fa-solid fa-indian-rupee-sign"></i>
+          </span>
+          <div class="min-w-0">
+            <p class="text-xs font-black text-amber-950">COD Payment Collection &amp; WhatsApp Pay Now Button</p>
+            <p id="statusConfirmCodPaySub" class="text-[10px] text-amber-900">Auto-attach a direct PayU payment button or custom payment link for this COD order.</p>
+          </div>
+        </div>
+        <div class="space-y-1.5 text-xs">
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-emerald-300 cursor-pointer">
+            <input type="radio" name="statusConfirmCodPayMode" value="auto_payu" checked onchange="window.onCodPayModeChange('auto_payu')" class="mt-0.5 accent-emerald-600">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-black text-slate-900">⚡ Auto Direct PayU Link</span>
+                <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black">RECOMMENDED</span>
+              </div>
+              <p class="text-[10px] text-slate-600 mt-0.5">PayU se direct exact COD amount ka Pay Now button attach hoga (UPI / GPay / Card) aur WhatsApp par Track + Pay Now jayega.</p>
+              <p id="statusConfirmPayuPreviewUrl" class="text-[10px] font-mono font-bold text-emerald-700 truncate mt-1"></p>
+            </div>
+          </label>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-amber-200 cursor-pointer">
+            <input type="radio" name="statusConfirmCodPayMode" value="custom_link" onchange="window.onCodPayModeChange('custom_link')" class="mt-0.5 accent-amber-600">
+            <div class="min-w-0 flex-1">
+              <span class="font-black text-slate-900">🔗 Custom Payment Link Add Karein</span>
+              <p class="text-[10px] text-slate-600 mt-0.5">Apna koi bhi HTTPS PayU / UPI / Payment link paste karein — customer Pay Now button par click karte hi uspe redirect hoga.</p>
+            </div>
+          </label>
+          <div id="statusConfirmCodCustomLinkWrap" class="hidden pt-1">
+            <label for="statusConfirmCodLinkInput" class="block text-[10px] font-extrabold uppercase tracking-wider text-amber-900 mb-1">Custom HTTPS Payment Link *</label>
+            <input type="url" id="statusConfirmCodLinkInput" autocomplete="off" maxlength="500" placeholder="https://pmny.in/... or https://payu.in/..." class="w-full px-3 py-2 text-xs font-mono font-semibold rounded-xl border border-amber-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500">
+          </div>
+          <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
+            <input type="radio" name="statusConfirmCodPayMode" value="cash_collected" onchange="window.onCodPayModeChange('cash_collected')" class="mt-0.5 accent-slate-700">
+            <div class="min-w-0 flex-1">
+              <span class="font-black text-slate-900">💵 Cash Already Collected</span>
+              <p class="text-[10px] text-slate-600 mt-0.5">Cash mil gaya hai — order ko Paid mark karein aur sirf normal Delivered update bhejein.</p>
+            </div>
+          </label>
         </div>
       </div>
 
@@ -5191,10 +5240,18 @@
         }).join('') || '<p class="text-xs text-slate-400">Order items</p>';
 
         const payMethodRaw = String(order.paymentMethod || 'Online Payment');
-        const isCod = /cod|cash/i.test(payMethodRaw);
+        const payStatusRaw = String(order.paymentStatus || '').toLowerCase();
+        const isCod = /cod|cash/i.test(payMethodRaw) && !/payu|online|upi|card|net.?bank/i.test(payMethodRaw);
+        const isCodPaidOnline = Boolean(order.codPaidOnline) || (isCod && /paid via payu/i.test(payStatusRaw));
+        const isCodPaidCash = Boolean(order.codPaidCash) || (isCod && (/cash collected/i.test(payStatusRaw) || (!isCodPaidOnline && /^paid\b/i.test(payStatusRaw))));
+        const isCodPaid = isCodPaidOnline || isCodPaidCash;
         const totalAmt = Number(order.grandTotal || order.total || 0);
         const payBadge = isCod
-          ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black bg-amber-100 text-amber-900 border border-amber-200"><i class="fa-solid fa-money-bill-wave text-[10px]"></i>COD • Collect ₹${totalAmt}</span>`
+          ? (isCodPaidOnline
+              ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200"><i class="fa-solid fa-circle-check text-[10px]"></i>PAID • COD Online (PayU)</span>`
+              : (isCodPaidCash
+                  ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200"><i class="fa-solid fa-circle-check text-[10px]"></i>PAID • Cash Collected</span>`
+                  : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black bg-amber-100 text-amber-900 border border-amber-200"><i class="fa-solid fa-money-bill-wave text-[10px]"></i>COD • Collect ₹${totalAmt}</span>`))
           : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200"><i class="fa-solid fa-circle-check text-[10px]"></i>PAID • Online</span>`;
 
         const couponDisc = Number(order.discount || 0);
@@ -5299,6 +5356,28 @@
                 </div>
               ` : ''}
 
+              <!-- COD PayU / Payment Link Management Strip (Unpaid COD Orders) -->
+              ${(isCod && !isCodPaid && (order.codPaymentLink || st === 'Delivered')) ? `
+                <div class="bg-amber-50/90 border border-amber-200 rounded-xl px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                  <div class="min-w-0 flex items-center gap-1.5">
+                    <i class="fa-solid fa-credit-card text-amber-700 shrink-0"></i>
+                    ${order.codPaymentLink
+                      ? `<span class="font-extrabold text-amber-950 truncate">${order.codPaymentMode === 'custom_link' ? 'Custom COD Pay Link Active' : 'Direct PayU COD Link Active'} • ₹${totalAmt}</span>`
+                      : `<span class="font-bold text-amber-900">COD ₹${totalAmt} Unpaid — Attach PayU / Payment Link</span>`}
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${order.codPaymentLink ? `
+                      <button type="button" onclick="window.copyCodPaymentLink('${safeId}')" class="px-2 py-1 rounded-lg bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-black text-[10px] transition cursor-pointer">
+                        <i class="fa-regular fa-copy mr-1 text-[9px]"></i>Copy Link
+                      </button>
+                    ` : ''}
+                    <button type="button" onclick="window.openCodPayLinkModal('${safeId}')" class="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[10px] transition cursor-pointer">
+                      <i class="fa-solid fa-indian-rupee-sign mr-1 text-[9px]"></i>${order.codPaymentLink ? 'Edit / Mark Paid' : '+ PayU Link'}
+                    </button>
+                  </div>
+                </div>
+              ` : ''}
+
               <!-- Row 5: Auto-Converting Primary Action Button (or Read-Only Live Auto-Tracking Bar for AWB Orders) -->
               ${isActive ? `
                 <div class="flex items-center gap-2 pt-1">
@@ -5331,24 +5410,66 @@
       window.openStatusConfirmModal(orderId, currentStatus, null, { forceShowAwb: true });
     };
 
+    window.onCodPayModeChange = function(mode) {
+      const wrap = document.getElementById('statusConfirmCodCustomLinkWrap');
+      const inp = document.getElementById('statusConfirmCodLinkInput');
+      if (wrap) wrap.classList.toggle('hidden', mode !== 'custom_link');
+      if (mode === 'custom_link' && inp) {
+        setTimeout(() => { try { inp.focus(); } catch (_) {} }, 60);
+      }
+    };
+
+    window.copyCodPaymentLink = function(orderId) {
+      const order = (window.packagedOrders || []).find(o => o.id === orderId || o.orderId === orderId);
+      const url = (order && order.codPaymentLink) || `https://nutrolix.in/pay-cod/${encodeURIComponent(orderId)}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).catch(() => {});
+      }
+      if (typeof window.showAdminNotification === 'function') {
+        window.showAdminNotification(`✓ Copied COD Pay Link: ${url}`);
+      }
+    };
+
+    window.openCodPayLinkModal = function(orderId) {
+      const order = (window.packagedOrders || []).find(o => o.id === orderId || o.orderId === orderId);
+      const currentStatus = window.normalizeOrderStatus((order && order.status) || 'Delivered');
+      window.openStatusConfirmModal(orderId, currentStatus, null, { forceShowCodPay: true });
+    };
+
     window.openStatusConfirmModal = function(orderId, nextStatus, btnEl, opts = {}) {
       const order = (window.packagedOrders || []).find(o => o.id === orderId || o.orderId === orderId);
       const currentStatus = window.normalizeOrderStatus((order && order.status) || 'New');
       const forceShowAwb = Boolean(opts && opts.forceShowAwb);
+      const forceShowCodPay = Boolean(opts && opts.forceShowCodPay);
       const existingAwb = String((order && order.trackingNumber) || '').trim();
       const existingCourier = String((order && (order.courierName || order.courier)) || '').trim();
+      const payMethodRaw = String((order && order.paymentMethod) || '');
+      const payStatusRaw = String((order && order.paymentStatus) || '').toLowerCase();
+      const isCodOrder = /cod|cash/i.test(payMethodRaw) && !/payu|online|upi|card|net.?bank/i.test(payMethodRaw);
+      const isCodAlreadyPaid = Boolean(order && (order.codPaidOnline || order.codPaidCash)) || /^(paid|success|successful|completed|captured)\b/i.test(payStatusRaw);
+
       // Show AWB input ONLY for Courier In Transit dispatch or explicit Edit/Add AWB — local ready food Out for Delivery stays 1-tap manual!
       const shouldShowAwb = forceShowAwb || nextStatus === 'In Transit';
+      // Show COD PayU / Payment Link selector whenever Admin marks an unpaid COD order as Delivered (or edits COD pay link)
+      const shouldShowCodPay = (forceShowCodPay || nextStatus === 'Delivered') && isCodOrder && !isCodAlreadyPaid;
 
-      pendingStatusChangePayload = { orderId, nextStatus, btnEl: btnEl || null, showAwb: shouldShowAwb, isAwbOnly: forceShowAwb };
+      pendingStatusChangePayload = {
+        orderId,
+        nextStatus,
+        btnEl: btnEl || null,
+        showAwb: shouldShowAwb,
+        isAwbOnly: forceShowAwb,
+        showCodPay: shouldShowCodPay,
+        isCodPayOnly: forceShowCodPay
+      };
 
       const idEl = document.getElementById('statusConfirmOrderId');
       if (idEl) idEl.textContent = '#' + orderId;
 
+      const amtNum = Number((order && (order.grandTotal || order.total)) || 0);
       const amtEl = document.getElementById('statusConfirmAmount');
       if (amtEl) {
-        const amt = Number((order && (order.grandTotal || order.total)) || 0);
-        amtEl.textContent = `₹${amt.toLocaleString('en-IN')}`;
+        amtEl.textContent = `₹${amtNum.toLocaleString('en-IN')}`;
       }
 
       const custEl = document.getElementById('statusConfirmCustomer');
@@ -5381,12 +5502,30 @@
       if (awbInput) awbInput.value = existingAwb;
       if (courierInput) courierInput.value = existingCourier;
 
+      const codPaySection = document.getElementById('statusConfirmCodPaySection');
+      const codLinkInput = document.getElementById('statusConfirmCodLinkInput');
+      const payuPreviewEl = document.getElementById('statusConfirmPayuPreviewUrl');
+      const codSubEl = document.getElementById('statusConfirmCodPaySub');
+      if (codPaySection) codPaySection.classList.toggle('hidden', !shouldShowCodPay);
+      if (shouldShowCodPay) {
+        const defaultMode = (order && order.codPaymentMode === 'custom_link') ? 'custom_link' : 'auto_payu';
+        document.querySelectorAll('input[name="statusConfirmCodPayMode"]').forEach((r) => {
+          r.checked = r.value === defaultMode;
+        });
+        if (codLinkInput) codLinkInput.value = String((order && order.codCustomPaymentLink) || '').trim();
+        if (payuPreviewEl) payuPreviewEl.textContent = `Pay Now URL: https://nutrolix.in/pay-cod/${encodeURIComponent(orderId)}`;
+        if (codSubEl) codSubEl.textContent = `COD Payable Amount: ₹${amtNum.toLocaleString('en-IN')} — Choose Auto PayU Button, Custom Link, or Cash Collected.`;
+        window.onCodPayModeChange(defaultMode);
+      }
+
       const confirmBtn = document.getElementById('confirmStatusChangeBtn');
       if (confirmBtn) {
         confirmBtn.disabled = false;
         confirmBtn.innerHTML = forceShowAwb
           ? '<i class="fa-solid fa-check text-[11px]"></i><span>Save Tracking ID</span>'
-          : `<i class="fa-solid fa-check text-[11px]"></i><span>Yes, Mark ${window.escapeAdminHtml(nextStatus)}</span>`;
+          : (forceShowCodPay
+              ? '<i class="fa-solid fa-check text-[11px]"></i><span>Save COD Payment Option</span>'
+              : `<i class="fa-solid fa-check text-[11px]"></i><span>Yes, Mark ${window.escapeAdminHtml(nextStatus)}</span>`);
       }
 
       const modal = document.getElementById('statusConfirmModal');
@@ -5408,12 +5547,30 @@
     window.confirmPendingStatusChange = async function() {
       const payload = pendingStatusChangePayload;
       if (!payload || !payload.orderId || !payload.nextStatus) return;
-      const { orderId, nextStatus, btnEl, showAwb } = payload;
+      const { orderId, nextStatus, btnEl, showAwb, showCodPay, isCodPayOnly } = payload;
 
       const awbInput = document.getElementById('statusConfirmAwbInput');
       const courierInput = document.getElementById('statusConfirmCourierInput');
       const enteredAwb = (showAwb && awbInput) ? String(awbInput.value || '').trim() : '';
       const enteredCourier = (showAwb && courierInput) ? String(courierInput.value || '').trim() : '';
+
+      let codPaymentMode = '';
+      let codPaymentLink = '';
+      if (showCodPay) {
+        const checkedRadio = document.querySelector('input[name="statusConfirmCodPayMode"]:checked');
+        codPaymentMode = checkedRadio ? String(checkedRadio.value || 'auto_payu') : 'auto_payu';
+        if (codPaymentMode === 'custom_link') {
+          const linkInp = document.getElementById('statusConfirmCodLinkInput');
+          codPaymentLink = linkInp ? String(linkInp.value || '').trim() : '';
+          if (!/^https:\/\/[^\s]+$/i.test(codPaymentLink)) {
+            if (typeof window.showAdminNotification === 'function') {
+              window.showAdminNotification('Please enter a valid HTTPS payment link (starting with https://).', 'error');
+            }
+            if (linkInp) linkInp.focus();
+            return;
+          }
+        }
+      }
 
       pendingStatusChangePayload = null;
 
@@ -5442,6 +5599,18 @@
             found.status = nextStatus;
             if (enteredAwb) found.trackingNumber = enteredAwb;
             if (courier) { found.courier = courier; found.courierName = courier; }
+            if (showCodPay) {
+              found.codPaymentMode = codPaymentMode;
+              if (codPaymentMode === 'cash_collected') {
+                found.paymentStatus = 'PAID (Cash Collected on Delivery)';
+                found.codPaidCash = true;
+                found.codPaymentLink = '';
+                found.codCustomPaymentLink = '';
+              } else {
+                found.codPaymentLink = `https://nutrolix.in/pay-cod/${encodeURIComponent(orderId)}`;
+                found.codCustomPaymentLink = codPaymentMode === 'custom_link' ? codPaymentLink : '';
+              }
+            }
           }
         }
         window.updateKPIs();
@@ -5452,9 +5621,18 @@
         const modal = document.getElementById('statusConfirmModal');
         if (modal) modal.classList.add('hidden');
 
-        await window.callOrderStatusEndpoint(orderId, nextStatus, courier, enteredAwb);
+        await window.callOrderStatusEndpoint(orderId, nextStatus, courier, enteredAwb, {
+          codPaymentMode,
+          codPaymentLink,
+          isCodPayOnly: Boolean(isCodPayOnly)
+        });
         if (typeof window.showAdminNotification === 'function') {
-          window.showAdminNotification(enteredAwb ? `✓ #${orderId} → ${nextStatus} (AWB: ${enteredAwb})` : `✓ #${orderId} → ${nextStatus}`);
+          const note = showCodPay
+            ? (codPaymentMode === 'cash_collected'
+                ? `✓ #${orderId} → ${nextStatus} (Cash Collected)`
+                : `✓ #${orderId} → ${nextStatus} (PayU / Pay Now Link Attached)`)
+            : (enteredAwb ? `✓ #${orderId} → ${nextStatus} (AWB: ${enteredAwb})` : `✓ #${orderId} → ${nextStatus}`);
+          window.showAdminNotification(note);
         }
         window.loadPackagedOrders();
       } catch (err) {
@@ -5512,10 +5690,13 @@
       return 'No active push token registered for this customer yet; in-app notification saved.';
     };
 
-    window.callOrderStatusEndpoint = async function(orderId, status, courierName = '', trackingNumber = '') {
+    window.callOrderStatusEndpoint = async function(orderId, status, courierName = '', trackingNumber = '', extraOpts = {}) {
       if (typeof window.acknowledgeActiveAlarm === 'function') {
         try { window.acknowledgeActiveAlarm(); } catch (_) {}
       }
+      const codPaymentMode = String((extraOpts && extraOpts.codPaymentMode) || '').trim();
+      const codPaymentLink = String((extraOpts && extraOpts.codPaymentLink) || '').trim();
+      const isCodPayOnly = Boolean(extraOpts && extraOpts.isCodPayOnly);
       // 1. Optimistic local state update
       if (window.packagedOrders) {
         const ord = window.packagedOrders.find(o => o.id === orderId || o.orderId === orderId);
@@ -5548,16 +5729,21 @@
         localStorage.setItem('nutrolix_orders', JSON.stringify(localOrders));
       } catch (_) {}
 
-      // 2. Single authoritative server update (which writes Firestore + sends deduplicated FCM/WebPush)
+      // 2. Single authoritative server update (which writes Firestore + sends deduplicated FCM/WebPush + WhatsApp)
       const adminToken = sessionStorage.getItem('nutrolix_admin_token') || '';
       const headers = { 'Content-Type': 'application/json' };
       if (adminToken) headers['X-Nutrolix-Admin-Token'] = adminToken;
 
       const host = window.NUTROLIX_API_HOST || '';
+      const reqBody = { orderId, status, courier: courierName, trackingNumber };
+      if (codPaymentMode) reqBody.codPaymentMode = codPaymentMode;
+      if (codPaymentLink) reqBody.codPaymentLink = codPaymentLink;
+      if (isCodPayOnly) reqBody.isCodPayOnly = true;
+
       const res = await fetch(host + '/api/nutrition-orders/status', {
         method: 'POST',
         headers,
-        body: JSON.stringify({ orderId, status, courier: courierName, trackingNumber })
+        body: JSON.stringify(reqBody)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data || !data.success) {
@@ -5612,7 +5798,14 @@
       } else if (stNorm === 'Out for Delivery') {
         text = `Hello *${customerName}*,\n🛵 Your Nutrolix Order *#${order.id}* is *Out for Delivery*!${trackingMsg}\n🔗 Track Live: ${trackingLink}`;
       } else if (stNorm === 'Delivered') {
-        text = `Hello *${customerName}*,\n🎉 Your Nutrolix Order *#${order.id}* has been *Delivered*! Enjoy your healthy Nutrolix meal 💚\n🔗 View Order: ${trackingLink}`;
+        const payMethodLow = String(order.paymentMethod || '').toLowerCase();
+        const payStatusLow = String(order.paymentStatus || '').toLowerCase();
+        const isUnpaidCod = /cod|cash/i.test(payMethodLow) && !/payu|online|upi|card|net.?bank/i.test(payMethodLow) && !Boolean(order.codPaidOnline || order.codPaidCash) && !/^(paid|success|successful|completed|captured)\b/i.test(payStatusLow);
+        const codPayUrl = order.codPaymentLink || (isUnpaidCod ? `https://nutrolix.in/pay-cod/${encodeURIComponent(order.id)}` : '');
+        const trackPortalUrl = `https://nutrolix.in/track/${encodeURIComponent(order.id)}`;
+        text = isUnpaidCod && codPayUrl
+          ? `Hello *${customerName}*,\n🎉 Your Nutrolix Order *#${order.id}* has been *Delivered*! Enjoy your healthy Nutrolix nutrition 💚\n\n📦 *Track / View Order:* ${trackPortalUrl}\n💳 *Pay Now (₹${Math.round(Number(order.grandTotal || order.total || 0))}):* ${codPayUrl}`
+          : `Hello *${customerName}*,\n🎉 Your Nutrolix Order *#${order.id}* has been *Delivered*! Enjoy your healthy Nutrolix meal 💚\n🔗 Track / View Order: ${trackPortalUrl}`;
       } else if (stNorm === 'Ready') {
         text = `Hello *${customerName}*,\n📦 Your Nutrolix Order *#${order.id}* is *Ready* for pickup/dispatch!${trackingMsg}\n🔗 Track Live: ${trackingLink}`;
       } else if (stNorm === 'Preparing') {
@@ -9960,7 +10153,8 @@
       { key: 'preparing', label: 'Preparing / Prepping', badge: 'Prepping', description: 'Auto-sent when Admin marks the order Preparing / Processing.', defaultVariables: '{customer_name}|{order_id}', defaultButtonVariable: '{order_id}' },
       { key: 'in_transit', label: 'In Transit / Shipped', badge: 'In Transit', description: 'Auto-sent when order is Packed / Dispatched / Shipped / In Transit.', defaultVariables: '{customer_name}|{order_id}|{courier}|{awb}', defaultButtonVariable: '{tracking_slug}' },
       { key: 'out_for_delivery', label: 'Out for Delivery', badge: 'Out for Delivery', description: 'Auto-sent when order is Out for Delivery (via live AWB courier sync or Admin).', defaultVariables: '{customer_name}|{order_id}|{courier}', defaultButtonVariable: '{tracking_slug}' },
-      { key: 'delivered', label: 'Delivered', badge: 'Delivered', description: 'Auto-sent when order is Delivered (automatically via live courier sync or Admin).', defaultVariables: '{customer_name}|{order_id}', defaultButtonVariable: '{order_id}' },
+      { key: 'delivered', label: 'Delivered (Prepaid / Paid)', badge: 'Delivered', description: 'Auto-sent when a paid/prepaid order is Delivered (or fallback if Delivered COD template is off).', defaultVariables: '{customer_name}|{order_id}', defaultButtonVariable: '{tracking_slug}' },
+      { key: 'delivered_cod', label: 'Delivered (COD — Track + Pay Now)', badge: 'COD Pay', description: 'Auto-sent when an unpaid COD order is Delivered with a PayU / Payment Link. Supports 2 buttons separated by | (Track Order | Pay Now).', defaultVariables: '{customer_name}|{order_id}|{amount}', defaultButtonVariable: '{tracking_slug}|{pay_slug}' },
       { key: 'delivery_failed', label: 'Delivery Failed / Undelivered', badge: 'Delivery Failed', description: 'Auto-sent when live courier reports Delivery Failed, Undelivered (NDR), or RTO.', defaultVariables: '{customer_name}|{order_id}|{failure_reason}', defaultButtonVariable: '{tracking_slug}' },
       { key: 'cancelled', label: 'Order Cancelled', badge: 'Cancelled', description: 'Auto-sent when an order is Cancelled.', defaultVariables: '{customer_name}|{order_id}|{cancel_reason}', defaultButtonVariable: '' }
     ];
