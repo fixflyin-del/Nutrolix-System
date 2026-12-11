@@ -93,6 +93,10 @@
           <div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-200/90">Order / Tracking Ref</span>
+              <span id="resVerifiedLinkPill" class="hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-[10px] font-black text-amber-100">
+                <i class="fa-solid fa-shield-check text-[10px]"></i>
+                <span>VERIFIED LINK</span>
+              </span>
               <span id="resLiveDotPill" class="hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-[10px] font-black text-emerald-100">
                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse"></span>
                 <span>LIVE COURIER</span>
@@ -603,55 +607,97 @@
             `).join('')
           : '<p class="text-xs text-slate-400 py-3">Order items verified.</p>';
 
+        const verifiedPill = document.getElementById('resVerifiedLinkPill');
+        if (verifiedPill) verifiedPill.classList.toggle('hidden', !payload.verifiedTrackingLink);
+
         const supportHref = 'https://wa.me/919076254354?text=' + encodeURIComponent(`Hi Nutrolix Support, I need tracking help for Order #${order.orderId || order.id}${awb ? ' (AWB: ' + awb + ')' : ''}`);
         document.getElementById('resSupportWhatsapp').setAttribute('href', supportHref);
 
         showState('result');
       }
 
+      function normalizeClientTrackingInput(raw) {
+        let s = String(raw || '').trim();
+        if (!s) return '';
+        try {
+          for (let i = 0; i < 2; i++) {
+            if (/%[0-9A-Fa-f]{2}/.test(s)) {
+              const d = decodeURIComponent(s);
+              if (d === s) break;
+              s = d;
+            }
+          }
+        } catch (_) {}
+        s = s.trim();
+        if (/^https?:\/\//i.test(s)) {
+          try {
+            const u = new URL(s);
+            const qv = u.searchParams.get('slug') || u.searchParams.get('token') || u.searchParams.get('orderId') || u.searchParams.get('id') || u.searchParams.get('awb');
+            if (qv) s = qv;
+            else {
+              const segs = u.pathname.split('/').filter(Boolean);
+              if (segs.length) s = segs[segs.length - 1];
+            }
+          } catch (_) {}
+        }
+        return s.replace(/^#+/, '').replace(/\/+$/, '').trim();
+      }
+
       async function lookupTracking(query) {
-        const clean = String(query || '').trim();
+        const clean = normalizeClientTrackingInput(query);
         if (!clean) return;
         lastTrackedQuery = clean;
         showState('loading');
         try {
-          const host = window.NUTROLIX_API_HOST || '';
-          const res = await fetch(`${host}/api/shipment-track?id=${encodeURIComponent(clean)}`, { cache: 'no-store' });
+          const isWebViewOrigin = window.location.protocol === 'file:' || window.location.hostname === 'appassets.androidplatform.net';
+          const host = window.NUTROLIX_API_HOST || (isWebViewOrigin ? 'https://nutrolix.in' : '');
+          const paramName = /^ntx1-/i.test(clean) ? 'slug' : 'id';
+          const res = await fetch(`${host}/api/shipment-track?${paramName}=${encodeURIComponent(clean)}`, { cache: 'no-store' });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data.success) {
+            const titleEl = document.getElementById('trackErrorTitle');
+            if (titleEl) {
+              titleEl.textContent = res.status === 403 ? 'Invalid Tracking Link' : 'Shipment Not Found';
+            }
             showState('error', data.error || 'We could not find an order or AWB matching "' + clean + '".');
             return;
           }
           renderTrackingData(data);
         } catch (err) {
+          const titleEl = document.getElementById('trackErrorTitle');
+          if (titleEl) titleEl.textContent = 'Connection Issue';
           showState('error', 'Unable to reach Nutrolix tracking server right now. Please try again in a moment.');
         }
       }
 
       document.getElementById('trackSearchForm').addEventListener('submit', function (e) {
         e.preventDefault();
-        const val = document.getElementById('trackQueryInput').value.trim();
+        const val = normalizeClientTrackingInput(document.getElementById('trackQueryInput').value);
         if (!val) return;
         try {
           const nextUrl = '/track/' + encodeURIComponent(val);
-          if (window.location.protocol.startsWith('http')) {
+          if (window.location.protocol.startsWith('http') && window.location.hostname !== 'appassets.androidplatform.net') {
             window.history.replaceState({}, '', nextUrl);
           }
         } catch (_) {}
         lookupTracking(val);
       });
 
-      // Auto-load live real-time tracking immediately from /track/<ORDER_ID_OR_AWB> or ?id= / ?orderId= / ?awb=
+      // Auto-load live real-time tracking immediately from /track/<tracking_slug>, /track/<ORDER_ID_OR_AWB>, or ?slug= / ?token= / ?id= / ?orderId= / ?awb=
       const params = new URLSearchParams(window.location.search);
-      let initialQuery = params.get('id') || params.get('orderId') || params.get('awb') || '';
+      let initialQuery = params.get('slug') || params.get('token') || params.get('id') || params.get('orderId') || params.get('awb') || '';
       if (!initialQuery) {
-        const pathMatch = window.location.pathname.match(/^\/track(?:ing)?\/([^/?#]+)/i);
+        const pathMatch = window.location.pathname.match(/^\/track(?:ing)?\/(.+)$/i);
         if (pathMatch && pathMatch[1]) {
-          initialQuery = decodeURIComponent(pathMatch[1]);
+          initialQuery = pathMatch[1];
         }
       }
+      initialQuery = normalizeClientTrackingInput(initialQuery);
       if (initialQuery) {
-        document.getElementById('trackQueryInput').value = initialQuery;
+        // Keep manual search input clean when opened via a verified signed WhatsApp tracking_slug
+        if (!/^ntx1-/i.test(initialQuery)) {
+          document.getElementById('trackQueryInput').value = initialQuery;
+        }
         lookupTracking(initialQuery);
       }
     })();

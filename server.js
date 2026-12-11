@@ -12,9 +12,108 @@ const nutrolixSeo = require('./lib/nutrolix-seo');
 const fast2smsWhatsapp = require('./lib/fast2sms-whatsapp');
 const zipyPostAdapter = require('./lib/zipypost-adapter');
 const liveShipmentSync = require('./lib/live-shipment-sync');
+const trackingSlugUtil = require('./lib/tracking-slug');
+const businessOpportunities = require('./lib/business-opportunities');
 
 const PORT = 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// Persist order -> unique trackingSlug mapping in Firestore (1-doc O(1) lookup, zero scans)
+async function persistOrderTrackingSlugMapping(order) {
+  if (!order || typeof order !== 'object') return '';
+  const orderId = String(order.orderId || order.id || '').trim();
+  if (!orderId) return '';
+  const slug = trackingSlugUtil.ensureOrderTrackingSlug(order);
+  if (!slug) return '';
+  order.trackingSlug = slug;
+  try {
+    await nutrolixCore.firestorePatchBothDbs(`trackingSlugs/${slug}`, {
+      trackingSlug: slug,
+      orderId,
+      updatedAt: new Date().toISOString()
+    });
+  } catch (_) {}
+  return slug;
+}
+
+// Business Opportunities CMS & Enquiries (1-doc cached catalogStore storage to protect Firestore quota)
+let BIZ_OPP_CONFIG_CACHE = { ts: 0, val: null };
+let BIZ_ENQUIRIES_CACHE = { ts: 0, val: null };
+
+async function getLiveBusinessOpportunitiesConfig(forceFresh = false) {
+  const defaults = businessOpportunities.buildDefaultBusinessOpportunitiesConfig();
+  const cfgFile = path.join(PUBLIC_DIR, 'data', 'business_opportunities.json');
+  if (!forceFresh && BIZ_OPP_CONFIG_CACHE.val && (Date.now() - BIZ_OPP_CONFIG_CACHE.ts) < 60000) {
+    return BIZ_OPP_CONFIG_CACHE.val;
+  }
+  try {
+    const raw = await readCatalogDocOrFallback('business_opportunities', cfgFile, defaults, { forceFresh });
+    const parsed = (raw && raw.dataJson && typeof raw.dataJson === 'string')
+      ? (() => { try { return JSON.parse(raw.dataJson); } catch (_) { return raw; } })()
+      : raw;
+    const normalized = businessOpportunities.normalizeBusinessOpportunitiesConfig(parsed || {}, defaults);
+    BIZ_OPP_CONFIG_CACHE = { ts: Date.now(), val: normalized };
+    return normalized;
+  } catch (_) {
+    return defaults;
+  }
+}
+
+async function saveBusinessOpportunitiesConfig(incomingPayload) {
+  const cfgFile = path.join(PUBLIC_DIR, 'data', 'business_opportunities.json');
+  const current = await getLiveBusinessOpportunitiesConfig(false);
+  const next = businessOpportunities.normalizeBusinessOpportunitiesConfig(incomingPayload || {}, current);
+  next.updatedAt = new Date().toISOString();
+  safeWriteJson(cfgFile, next);
+  BIZ_OPP_CONFIG_CACHE = { ts: Date.now(), val: next };
+  const cloudDoc = {
+    dataJson: JSON.stringify(next),
+    updatedAt: next.updatedAt
+  };
+  await nutrolixCore.firestorePatchBothDbs('catalogStore/business_opportunities', cloudDoc).catch(() => null);
+  return next;
+}
+
+async function getLiveBusinessEnquiries(forceFresh = false) {
+  const enqFile = path.join(PUBLIC_DIR, 'data', 'business_enquiries.json');
+  if (!forceFresh && Array.isArray(BIZ_ENQUIRIES_CACHE.val) && (Date.now() - BIZ_ENQUIRIES_CACHE.ts) < 20000) {
+    return BIZ_ENQUIRIES_CACHE.val;
+  }
+  try {
+    const raw = await readCatalogDocOrFallback('business_enquiries', enqFile, [], { forceFresh });
+    let list = [];
+    if (Array.isArray(raw)) {
+      list = raw;
+    } else if (raw && typeof raw.dataJson === 'string') {
+      try {
+        const parsed = JSON.parse(raw.dataJson);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch (_) {}
+    } else if (raw && Array.isArray(raw.items)) {
+      list = raw.items;
+    } else if (raw && Array.isArray(raw.enquiries)) {
+      list = raw.enquiries;
+    }
+    list.sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
+    BIZ_ENQUIRIES_CACHE = { ts: Date.now(), val: list };
+    return list;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function saveBusinessEnquiries(list) {
+  const enqFile = path.join(PUBLIC_DIR, 'data', 'business_enquiries.json');
+  const trimmed = (Array.isArray(list) ? list : []).slice(0, 500);
+  safeWriteJson(enqFile, trimmed);
+  BIZ_ENQUIRIES_CACHE = { ts: Date.now(), val: trimmed };
+  await nutrolixCore.firestorePatchBothDbs('catalogStore/business_enquiries', {
+    dataJson: JSON.stringify(trimmed),
+    count: trimmed.length,
+    updatedAt: new Date().toISOString()
+  }).catch(() => null);
+  return trimmed;
+}
 
 function getLiveShipmentSyncDeps() {
   return {
@@ -164,6 +263,25 @@ let LAST_WA_SETTINGS_RECHECK_MS = 0;
 
 async function triggerAutoWhatsappForOrder(order, rawStatus, extra = {}) {
   try {
+    // Guarantee every order has a unique, mapped trackingSlug before sending WhatsApp Track Order CTA
+    if (order && typeof order === 'object' && (order.orderId || order.id)) {
+      const hadSlug = Boolean(order.trackingSlug && trackingSlugUtil.verifySignedTrackingSlug(order.trackingSlug).valid);
+      const ensuredSlug = trackingSlugUtil.ensureOrderTrackingSlug(order);
+      if (ensuredSlug) {
+        order.trackingSlug = ensuredSlug;
+        const oid = String(order.orderId || order.id).trim();
+        await Promise.all([
+          nutrolixCore.firestorePatchBothDbs(`trackingSlugs/${ensuredSlug}`, {
+            trackingSlug: ensuredSlug,
+            orderId: oid,
+            updatedAt: new Date().toISOString()
+          }).catch(() => null),
+          !hadSlug
+            ? nutrolixCore.firestorePatchBothDbs(`orders/${oid}`, { trackingSlug: ensuredSlug }).catch(() => null)
+            : Promise.resolve(null)
+        ]);
+      }
+    }
     let settings = await getLiveWhatsappAutomationSettings(false);
     const mappedStage = fast2smsWhatsapp.mapOrderStatusToWhatsappStage(rawStatus || (order && order.status));
     const stageCfg = mappedStage && settings && settings.templates ? settings.templates[mappedStage] : null;
@@ -4084,7 +4202,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Privacy-Safe Single Order & White-Label Shipment Live Tracking API (Order ID or AWB + ZipyPost Hook)
+  // Privacy-Safe Single Order & White-Label Shipment Live Tracking API (Signed tracking_slug, Order ID or AWB + ZipyPost Hook)
   if (reqPath === '/api/orders/track' || reqPath === '/api/nutrition-orders/track' || reqPath === '/api/shipment-track') {
     const trackCorsHeaders = {
       'Content-Type': 'application/json',
@@ -4102,116 +4220,217 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
       return;
     }
-    const cleanQuery = String(parsedUrl.query.orderId || parsedUrl.query.id || parsedUrl.query.awb || '').trim();
-    if (!/^[A-Za-z0-9_-]{4,50}$/.test(cleanQuery)) {
+    const rawTrackInput = parsedUrl.query.slug || parsedUrl.query.token || parsedUrl.query.orderId || parsedUrl.query.id || parsedUrl.query.awb || '';
+    const cleanQuery = trackingSlugUtil.extractCleanTrackingQuery(rawTrackInput);
+    if (!/^[A-Za-z0-9_.-]{4,140}$/.test(cleanQuery)) {
       res.writeHead(400, trackCorsHeaders);
-      res.end(JSON.stringify({ success: false, error: 'Please enter a valid Order ID or AWB number.' }));
+      res.end(JSON.stringify({ success: false, error: 'Please enter a valid Order ID, AWB number, or Nutrolix tracking link.' }));
       return;
     }
+
+    // Cryptographic validation for signed tracking_slug links (ntx1-...)
+    let isVerifiedSignedLink = false;
+    let resolvedOrderIdFromSlug = '';
+    const sigCheck = trackingSlugUtil.verifySignedTrackingSlug(cleanQuery);
+    if (sigCheck.isSignedFormat) {
+      if (sigCheck.valid && sigCheck.orderId) {
+        isVerifiedSignedLink = true;
+        resolvedOrderIdFromSlug = sigCheck.orderId;
+      } else {
+        // Fallback check against persisted trackingSlugs/{slug} doc in case signing secret rotated
+        try {
+          const slugMapDoc = await nutrolixCore.firestoreGetFirstAvailable(`trackingSlugs/${cleanQuery}`);
+          if (slugMapDoc && slugMapDoc.orderId) {
+            isVerifiedSignedLink = true;
+            resolvedOrderIdFromSlug = String(slugMapDoc.orderId).trim();
+          }
+        } catch (_) {}
+        if (!resolvedOrderIdFromSlug) {
+          res.writeHead(403, trackCorsHeaders);
+          res.end(JSON.stringify({
+            success: false,
+            code: 'INVALID_TRACKING_LINK',
+            error: sigCheck.error || 'This tracking link is invalid or unauthorized. Please open the original link from your Nutrolix WhatsApp message.'
+          }));
+          return;
+        }
+      }
+    }
+
     try {
       const ordersFile = path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json');
       const localOrders = safeReadJson(ordersFile, []);
+      const effectiveQuery = resolvedOrderIdFromSlug || cleanQuery;
+      const effectiveQueryLower = effectiveQuery.toLowerCase();
       const cleanQueryLower = cleanQuery.toLowerCase();
-      let found = (Array.isArray(localOrders) ? localOrders : []).find((o) => {
+
+      const matchesOrderRecord = (o) => {
+        if (!o || typeof o !== 'object') return false;
         const oid = String(o.orderId || o.id || '').trim().toLowerCase();
         const awb = String(o.trackingNumber || o.awb || '').trim().toLowerCase();
-        return oid === cleanQueryLower || (awb && awb === cleanQueryLower);
-      }) || null;
+        const slug = String(o.trackingSlug || '').trim().toLowerCase();
+        return (
+          oid === effectiveQueryLower ||
+          oid === cleanQueryLower ||
+          (slug && slug === cleanQueryLower) ||
+          (!sigCheck.isSignedFormat && awb && awb === cleanQueryLower)
+        );
+      };
 
-      // Check warm in-memory orders cache first (0 Firestore reads!) before hitting Firestore
+      let found = (Array.isArray(localOrders) ? localOrders : []).find(matchesOrderRecord) || null;
+
+      // 1. Check warm in-memory orders cache first (0 Firestore reads!)
       if (!found && Array.isArray(ORDERS_MEM_CACHE.val) && (Date.now() - ORDERS_MEM_CACHE.ts) < ORDERS_MEM_TTL_MS) {
-        found = ORDERS_MEM_CACHE.val.find((o) => {
-          const oid = String(o.orderId || o.id || '').trim().toLowerCase();
-          const awb = String(o.trackingNumber || o.awb || '').trim().toLowerCase();
-          return oid === cleanQueryLower || (awb && awb === cleanQueryLower);
-        }) || null;
+        found = ORDERS_MEM_CACHE.val.find(matchesOrderRecord) || null;
       }
 
-      const memCacheWarm = Array.isArray(ORDERS_MEM_CACHE.val) && (Date.now() - ORDERS_MEM_CACHE.ts) < ORDERS_MEM_TTL_MS;
-      if (!found || !memCacheWarm) {
+      // 2. If not a signed slug, also check trackingSlugs/{cleanQuery} mapping doc in Firestore (handles custom/legacy slugs)
+      if (!found && !resolvedOrderIdFromSlug) {
         try {
-          const directLookupId = found ? String(found.orderId || found.id || cleanQuery).trim() : cleanQuery;
-          const fsDoc = await nutrolixCore.firestoreGetFirstAvailable('orders/' + directLookupId);
-          if (fsDoc) {
-            const cleanDoc = { ...fsDoc, id: directLookupId, orderId: directLookupId };
-            delete cleanDoc._docId;
-            delete cleanDoc._docName;
-            found = found ? { ...found, ...cleanDoc } : cleanDoc;
+          const customSlugMap = await nutrolixCore.firestoreGetFirstAvailable(`trackingSlugs/${cleanQuery}`);
+          if (customSlugMap && customSlugMap.orderId) {
+            resolvedOrderIdFromSlug = String(customSlugMap.orderId).trim();
+            isVerifiedSignedLink = true;
           }
         } catch (_) {}
       }
 
+      // 3. Direct O(1) Firestore lookup on orders/{orderId} (handles exact case + normalized uppercase ORD-/NUT- IDs)
+      const memCacheWarm = Array.isArray(ORDERS_MEM_CACHE.val) && (Date.now() - ORDERS_MEM_CACHE.ts) < ORDERS_MEM_TTL_MS;
+      const candidateOrderIds = Array.from(new Set([
+        found ? String(found.orderId || found.id || '').trim() : '',
+        resolvedOrderIdFromSlug,
+        effectiveQuery,
+        effectiveQuery.toUpperCase()
+      ].filter(Boolean)));
+
+      if (!found || !memCacheWarm) {
+        for (const candId of candidateOrderIds) {
+          try {
+            const fsDoc = await nutrolixCore.firestoreGetFirstAvailable('orders/' + candId);
+            if (fsDoc && (fsDoc.orderId || fsDoc.status || fsDoc.items || fsDoc.grandTotal !== undefined)) {
+              const cleanDoc = { ...fsDoc, id: String(fsDoc.orderId || candId), orderId: String(fsDoc.orderId || candId) };
+              delete cleanDoc._docId;
+              delete cleanDoc._docName;
+              found = found ? { ...found, ...cleanDoc } : cleanDoc;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+
+      // 4. Fallback: check live Firestore latest_orders_feed (1-doc cached read)
       if (!found) {
-        // Fallback: check live Firestore orders feed for AWB or case-insensitive Order ID
         try {
           const feedDoc = await readCatalogDocOrFallback('latest_orders_feed', ordersFile, []);
           const feedArr = Array.isArray(feedDoc) ? feedDoc : (feedDoc && Array.isArray(feedDoc.orders) ? feedDoc.orders : []);
-          const matchedFeed = feedArr.find((o) => {
-            const oid = String(o.orderId || o.id || '').trim().toLowerCase();
-            const awb = String(o.trackingNumber || o.awb || '').trim().toLowerCase();
-            return oid === cleanQueryLower || (awb && awb === cleanQueryLower);
-          });
+          const matchedFeed = feedArr.find(matchesOrderRecord);
           if (matchedFeed) found = matchedFeed;
         } catch (_) {}
       }
 
+      // 5. Fallback: bounded Firestore field query on trackingSlug & trackingNumber (resolves older orders beyond latest 30 & AWB lookups!)
       if (!found) {
-        // Direct AWB live lookup on ZipyPost (Delhivery / BlueDart / Xpressbees / Ekart / etc.)
-        const directShipment = await zipyPostAdapter.fetchZipyPostShipment({
-          awb: cleanQuery
-        }).catch(() => null);
-
-        if (directShipment && directShipment.liveCourierConnected) {
-          const od = directShipment.orderDetails || {};
-          const odItems = Array.isArray(od.items)
-            ? od.items.map((it) => ({
-                id: '',
-                title: String(it.name || 'Nutrolix Item'),
-                variant: String(it.sku || ''),
-                quantity: Number(it.qty || 1),
-                price: Number(it.price || 0),
-                image: '',
-                addons: []
-              }))
-            : [];
-          const directPayload = {
-            success: true,
-            guestTrackingView: true,
-            directAwbLookup: true,
-            shipment: directShipment,
-            order: {
-              id: String(od.order_number || directShipment.awb || cleanQuery),
-              orderId: String(od.order_number || directShipment.awb || cleanQuery),
-              status: String(directShipment.currentStatus || 'In Transit'),
-              statusUpdatedAt: (directShipment.checkpoints && directShipment.checkpoints[0] && directShipment.checkpoints[0].timestamp) || '',
-              cancelReason: '',
-              createdAt: String(od.order_date || directShipment.pickupDate || ''),
-              timestamp: 0,
-              courierName: String(directShipment.courier || 'Courier Partner'),
-              trackingNumber: String(directShipment.awb || cleanQuery),
-              trackingUrl: `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(directShipment.awb || cleanQuery)}`,
-              paymentMethod: String(od.payment_mode || 'Shipment'),
-              paymentStatus: 'Paid',
-              subtotal: Number(od.total || 0),
-              discount: 0,
-              shipping: 0,
-              grandTotal: Number(od.total || 0),
-              items: odItems,
-              customer: {
-                name: String((od.customer && od.customer.name) || 'Customer'),
-                phone: ''
+        const queryFields = sigCheck.isSignedFormat
+          ? ['trackingSlug']
+          : ['trackingSlug', 'trackingNumber', 'orderId'];
+        for (const fieldName of queryFields) {
+          if (found) break;
+          const qVals = fieldName === 'orderId'
+            ? Array.from(new Set([effectiveQuery, effectiveQuery.toUpperCase()]))
+            : [cleanQuery];
+          for (const qVal of qVals) {
+            if (found) break;
+            const structuredQuery = {
+              from: [{ collectionId: 'orders' }],
+              where: {
+                fieldFilter: {
+                  field: { fieldPath: fieldName },
+                  op: 'EQUAL',
+                  value: { stringValue: String(qVal) }
+                }
               },
-              deliveryAddress: {
-                city: String(directShipment.destination || (od.customer && od.customer.area) || ''),
-                state: '',
-                pincode: ''
-              },
-              guestTrackingView: true
+              limit: 1
+            };
+            for (const dbId of nutrolixCore.BOTH_DB_IDS) {
+              try {
+                const hits = await nutrolixCore.firestoreRunQuery(structuredQuery, '', dbId);
+                if (Array.isArray(hits) && hits.length > 0 && hits[0]) {
+                  const doc = { ...hits[0] };
+                  const oid = String(doc.orderId || doc.id || doc._docId || effectiveQuery).trim();
+                  doc.id = oid;
+                  doc.orderId = oid;
+                  delete doc._docId;
+                  delete doc._docName;
+                  found = doc;
+                  break;
+                }
+              } catch (_) {}
             }
-          };
-          res.writeHead(200, trackCorsHeaders);
-          res.end(JSON.stringify(directPayload));
-          return;
+          }
+        }
+      }
+
+      if (!found) {
+        // Direct AWB live lookup on ZipyPost ONLY when query is not a signed slug (e.g., manual AWB entry)
+        if (!sigCheck.isSignedFormat) {
+          const directShipment = await zipyPostAdapter.fetchZipyPostShipment({
+            awb: cleanQuery
+          }).catch(() => null);
+
+          if (directShipment && directShipment.liveCourierConnected) {
+            const od = directShipment.orderDetails || {};
+            const odItems = Array.isArray(od.items)
+              ? od.items.map((it) => ({
+                  id: '',
+                  title: String(it.name || 'Nutrolix Item'),
+                  variant: String(it.sku || ''),
+                  quantity: Number(it.qty || 1),
+                  price: Number(it.price || 0),
+                  image: '',
+                  addons: []
+                }))
+              : [];
+            const directPayload = {
+              success: true,
+              guestTrackingView: true,
+              verifiedTrackingLink: false,
+              directAwbLookup: true,
+              shipment: directShipment,
+              order: {
+                id: String(od.order_number || directShipment.awb || cleanQuery),
+                orderId: String(od.order_number || directShipment.awb || cleanQuery),
+                status: String(directShipment.currentStatus || 'In Transit'),
+                statusUpdatedAt: (directShipment.checkpoints && directShipment.checkpoints[0] && directShipment.checkpoints[0].timestamp) || '',
+                cancelReason: '',
+                createdAt: String(od.order_date || directShipment.pickupDate || ''),
+                timestamp: 0,
+                courierName: String(directShipment.courier || 'Courier Partner'),
+                trackingNumber: String(directShipment.awb || cleanQuery),
+                trackingUrl: `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(directShipment.awb || cleanQuery)}`,
+                paymentMethod: String(od.payment_mode || 'Shipment'),
+                paymentStatus: 'Paid',
+                subtotal: Number(od.total || 0),
+                discount: 0,
+                shipping: 0,
+                grandTotal: Number(od.total || 0),
+                items: odItems,
+                customer: {
+                  name: String((od.customer && od.customer.name) || 'Customer'),
+                  phone: ''
+                },
+                deliveryAddress: {
+                  city: String(directShipment.destination || (od.customer && od.customer.area) || ''),
+                  state: '',
+                  pincode: ''
+                },
+                guestTrackingView: true
+              }
+            };
+            res.writeHead(200, trackCorsHeaders);
+            res.end(JSON.stringify(directPayload));
+            return;
+          }
         }
 
         res.writeHead(404, trackCorsHeaders);
@@ -4219,31 +4438,48 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      // Support Prepaid, COD, Delivered, Cancelled, Refunded, and In-Transit orders cleanly.
+      // Only block genuinely unconfirmed abandoned PayU online checkout drafts.
       const methodStr = String(found.paymentMethod || '').toLowerCase();
       const payStatusStr = String(found.paymentStatus || '').trim().toLowerCase();
-      const isOnlinePay = Boolean(found.txnid) || /payu|online|upi|card|net.?bank/i.test(methodStr);
-      const isPaid = !isOnlinePay || /^(paid|success|successful|completed|captured)(\b|\s)/i.test(payStatusStr);
-      if (!isPaid) {
+      const orderStatusLower = String(found.status || '').trim().toLowerCase();
+      const isOnlinePay = Boolean(found.txnid) || (/payu|online|upi|card|net.?bank/i.test(methodStr) && !/cod|cash/i.test(methodStr));
+      const isAbandonedUnpaidOnlineDraft = isOnlinePay &&
+        (payStatusStr.includes('pending_online') || payStatusStr.includes('payment_pending') || orderStatusLower === 'payment pending') &&
+        !orderStatusLower.includes('cancel') &&
+        !payStatusStr.includes('refund') &&
+        !/^(paid|success|successful|completed|captured)(\b|\s)/i.test(payStatusStr);
+
+      if (isAbandonedUnpaidOnlineDraft) {
         res.writeHead(404, trackCorsHeaders);
         res.end(JSON.stringify({ success: false, error: 'Order payment is not yet confirmed.' }));
         return;
       }
 
-      const resolvedOrderId = String(found.orderId || found.id || cleanQuery).trim();
+      const resolvedOrderId = String(found.orderId || found.id || effectiveQuery).trim();
+      const ensuredOrderSlug = trackingSlugUtil.ensureOrderTrackingSlug({ ...found, orderId: resolvedOrderId });
+      // Backfill missing trackingSlug in background for older orders so future links resolve in 1 read
+      if (ensuredOrderSlug && found.trackingSlug !== ensuredOrderSlug) {
+        found.trackingSlug = ensuredOrderSlug;
+        persistOrderTrackingSlugMapping(found).catch(() => {});
+      }
+
       const rawName = String((found.customer && found.customer.name) || found.customerName || 'Customer').trim();
       const firstName = rawName.split(/\s+/)[0] || 'Customer';
       const rawPhone = normalizePhone((found.customer && found.customer.phone) || found.customerPhone || '');
       const maskedPhone = rawPhone.length >= 4 ? ('XXXXXX' + rawPhone.slice(-4)) : '';
       const rawAddr = found.deliveryAddress || {};
-      const safeTrackingUrl = /^https?:\/\//i.test(String(found.trackingUrl || '').trim())
-        ? String(found.trackingUrl).trim()
-        : '';
+      const safeTrackingUrl = `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(ensuredOrderSlug || resolvedOrderId)}`;
 
       const safeItems = (Array.isArray(found.items) ? found.items : []).map((it) => ({
         id: it.id || it.productId || '',
+        mealId: it.mealId || '',
+        category: String(it.category || ''),
+        type: String(it.type || ''),
+        isHealthyFood: Boolean(it.isHealthyFood),
         title: String(it.title || it.name || it.mealName || 'Nutrolix Item'),
         variant: String(it.variant || ''),
-        quantity: Number(it.quantity || 1),
+        quantity: Number(it.quantity || it.qty || 1),
         price: Number(it.price || 0),
         image: String(it.image || (Array.isArray(it.images) ? it.images[0] : '') || ''),
         addons: Array.isArray(it.addons)
@@ -4269,7 +4505,6 @@ const server = http.createServer(async (req, res) => {
       };
 
       // STRICT RULE: Only fetch ZipyPost live courier scans & auto-sync when Admin has entered an AWB number.
-      // Orders without an AWB (ready food / local nearby deliveries) remain 100% Admin-controlled.
       const shipmentData = awbVal
         ? await zipyPostAdapter.fetchZipyPostShipment({
             awb: awbVal,
@@ -4285,8 +4520,6 @@ const server = http.createServer(async (req, res) => {
         ? zipyPostAdapter.classifyLiveCourierStage(shipmentData)
         : null;
 
-      // Opportunistically auto-sync live courier milestone (Out for Delivery / Delivery Failed / Delivered)
-      // ONLY for AWB-assigned orders to Firestore + Admin + Push + Fast2SMS WhatsApp with strict deduplication
       if (awbVal && shipmentData.liveCourierConnected && liveClassified && liveClassified.stage) {
         liveShipmentSync.syncSingleOrderLiveTracking(found, getLiveShipmentSyncDeps(), {
           shipmentData
@@ -4308,6 +4541,7 @@ const server = http.createServer(async (req, res) => {
       const trackingPayload = {
         success: true,
         guestTrackingView: true,
+        verifiedTrackingLink: isVerifiedSignedLink,
         shipment: {
           ...shipmentData,
           liveStage: liveClassified ? liveClassified.stage : '',
@@ -4317,6 +4551,9 @@ const server = http.createServer(async (req, res) => {
         order: {
           id: resolvedOrderId,
           orderId: resolvedOrderId,
+          trackingSlug: ensuredOrderSlug,
+          orderType: String(found.orderType || ''),
+          isHealthyFood: Boolean(found.isHealthyFood),
           status: effectiveOrderStatus,
           statusUpdatedAt: String(found.statusUpdatedAt || ''),
           cancelReason: String(found.cancelReason || ''),
@@ -4325,14 +4562,14 @@ const server = http.createServer(async (req, res) => {
           timestamp: Number(found.timestamp || found.orderTimeMillis || 0),
           courierName: finalCourierVal,
           trackingNumber: finalAwbVal,
-          trackingUrl: safeTrackingUrl || `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(resolvedOrderId || finalAwbVal)}`,
+          trackingUrl: safeTrackingUrl,
           paymentMethod: String(found.paymentMethod || 'Online Payment'),
           paymentStatus: String(found.paymentStatus || ''),
           codPaymentMode: String(found.codPaymentMode || ''),
           codPaymentLink: String(found.codPaymentLink || ''),
           codPaidOnline: Boolean(found.codPaidOnline),
           codPaidCash: Boolean(found.codPaidCash),
-          isCodPendingPayment: Boolean(isOrderCodUnpaid(found) && (found.codPaymentLink || String(effectiveOrderStatus).toLowerCase().includes('deliver'))),
+          isCodPendingPayment: Boolean(isOrderCodUnpaid(found) && (found.codPaymentLink || String(effectiveOrderStatus).toLowerCase().includes('deliver') || String(effectiveOrderStatus).toLowerCase().includes('out for'))),
           subtotal: Number(found.subtotal || found.grandTotal || found.total || 0),
           discount: Number(found.discount || 0),
           shipping: Number(found.shipping || 0),
@@ -4630,18 +4867,23 @@ const server = http.createServer(async (req, res) => {
             }
           }
 
+          // Generate unique tamper-proof trackingSlug mapped directly to this order in DB
+          order.trackingSlug = trackingSlugUtil.ensureOrderTrackingSlug(order);
+          order.trackingUrl = `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(order.trackingSlug || order.orderId)}`;
+
           orders.unshift(order);
           safeWriteJson(ordersFile, orders);
           invalidateOrdersCaches();
           invalidateUsersCache();
 
-          // Persist authoritative order + 1-read live ring feed + Healthy Food Discount redemption + Admin Ring Push + Auto WhatsApp in parallel
+          // Persist authoritative order + trackingSlug lookup + 1-read live ring feed + Healthy Food Discount redemption + Admin Ring Push + Auto WhatsApp in parallel
           // Awaiting WhatsApp inside POST /api/orders guarantees Fast2SMS fires BEFORE Vercel serverless freezes after res.end()!
           const isPendingOnlineOrder = String(order.paymentStatus || '').toUpperCase().includes('PENDING_ONLINE') ||
             String(order.status || '').toLowerCase().includes('payment pending');
-          const [, fsWrite, , adminPushOutcome, waOrderConfirmedRes] = await Promise.all([
+          const [, fsWrite, , , adminPushOutcome, waOrderConfirmedRes] = await Promise.all([
             recordHealthyFoodRedemption(order).catch(() => {}),
             nutrolixCore.firestorePatchBothDbs(`orders/${order.orderId}`, order),
+            persistOrderTrackingSlugMapping(order).catch(() => null),
             publishLatestOrdersFeed(orders).catch(() => null),
             Promise.race([
               dispatchPushToAdmins({
@@ -5195,10 +5437,13 @@ const server = http.createServer(async (req, res) => {
           }
         }
 
+        const ensuredStatusSlug = trackingSlugUtil.ensureOrderTrackingSlug({ ...(existingOrder || {}), orderId });
         const updatedOrder = {
           ...(existingOrder || {}),
           id: orderId,
           orderId,
+          trackingSlug: ensuredStatusSlug,
+          trackingUrl: `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(ensuredStatusSlug || orderId)}`,
           uid: targetUid,
           customerPhone: targetPhone || (existingOrder && existingOrder.customerPhone) || '',
           customerEmail: targetEmail || (existingOrder && existingOrder.customerEmail) || '',
@@ -5223,6 +5468,7 @@ const server = http.createServer(async (req, res) => {
           status: statusToPersist,
           normalizedStatusKey: normStatus.key,
           statusUpdatedAt: nowIso,
+          ...(ensuredStatusSlug ? { trackingSlug: ensuredStatusSlug, trackingUrl: `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(ensuredStatusSlug)}` } : {}),
           ...(targetUid ? { uid: targetUid } : {}),
           ...(targetPhone ? { customerPhone: targetPhone, verifiedPhone: targetPhone } : {}),
           ...(courier ? { courier, courierName: courier } : {}),
@@ -5232,6 +5478,7 @@ const server = http.createServer(async (req, res) => {
         };
         const [fsRes] = await Promise.all([
           nutrolixCore.firestorePatchBothDbs(`orders/${orderId}`, patchPayload),
+          persistOrderTrackingSlugMapping(updatedOrder).catch(() => null),
           publishLatestOrdersFeed(orders).catch(() => null)
         ]);
 
@@ -5908,8 +6155,13 @@ const server = http.createServer(async (req, res) => {
           invalidateUsersCache();
 
           if (confirmedOrder.orderId) {
+            confirmedOrder.trackingSlug = trackingSlugUtil.ensureOrderTrackingSlug(confirmedOrder);
+            confirmedOrder.trackingUrl = `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(confirmedOrder.trackingSlug || confirmedOrder.orderId)}`;
+            if (confirmedIdx >= 0) orders[confirmedIdx] = confirmedOrder;
+            safeWriteJson(ordersFile, orders);
             await Promise.all([
               nutrolixCore.firestorePatchBothDbs(`orders/${confirmedOrder.orderId}`, confirmedOrder),
+              persistOrderTrackingSlugMapping(confirmedOrder).catch(() => null),
               publishLatestOrdersFeed(orders).catch(() => null),
               nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, {
                 paymentStatus: 'PAID via PayU India',
@@ -8291,6 +8543,232 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // =========================================================================
+  // BUSINESS OPPORTUNITIES CMS & ENQUIRIES (/join-us + Admin Panel Manager)
+  // =========================================================================
+  if (
+    reqPath === '/api/business-opportunities' ||
+    reqPath === '/api/admin/business-opportunities' ||
+    reqPath === '/api/business-enquiries' ||
+    reqPath === '/api/admin/business-enquiries' ||
+    reqPath === '/api/admin/business-enquiries/status' ||
+    reqPath === '/api/admin/business-enquiries/delete'
+  ) {
+    const bizHeaders = {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Nutrolix-Admin-Token',
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    };
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, bizHeaders);
+      res.end();
+      return;
+    }
+
+    const verifyBizAdmin = async () => {
+      const headerAdminToken = req.headers['x-nutrolix-admin-token'] || '';
+      const authHeader = req.headers['authorization'] || '';
+      let authorizedAdmin = nutrolixCore.verifyAdminSessionToken(headerAdminToken || authHeader);
+      if (!authorizedAdmin && authHeader) {
+        const decodedUser = await nutrolixCore.verifyFirebaseIdToken(authHeader, __dirname);
+        if (decodedUser && decodedUser.uid) {
+          if (decodedUser.email === 'nutrolix.in@gmail.com') {
+            authorizedAdmin = { email: decodedUser.email, role: 'ADMIN' };
+          } else {
+            const adminDoc = await nutrolixCore.firestoreGetFirstAvailable(`admins/${decodedUser.uid}`);
+            if (adminDoc && (adminDoc.role === 'admin' || adminDoc.isAdmin === true)) {
+              authorizedAdmin = { email: decodedUser.email || decodedUser.uid, role: 'ADMIN' };
+            }
+          }
+        }
+      }
+      return authorizedAdmin;
+    };
+
+    // 1. Public GET /api/business-opportunities
+    if (reqPath === '/api/business-opportunities' && req.method === 'GET') {
+      try {
+        const forceFresh = String(parsedUrl.query.fresh || '') === '1';
+        const config = await getLiveBusinessOpportunitiesConfig(forceFresh);
+        res.writeHead(200, bizHeaders);
+        res.end(JSON.stringify({ success: true, config }));
+      } catch (_) {
+        res.writeHead(200, bizHeaders);
+        res.end(JSON.stringify({ success: true, config: businessOpportunities.buildDefaultBusinessOpportunitiesConfig() }));
+      }
+      return;
+    }
+
+    // 2. Public POST /api/business-enquiries (Partner / Franchise / Distributor / Investor application)
+    if (reqPath === '/api/business-enquiries' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => { if (body.length < 32768) body += chunk; });
+      req.on('end', async () => {
+        try {
+          const parsed = JSON.parse(body || '{}');
+          const validation = businessOpportunities.validateBusinessEnquiryPayload(parsed);
+          if (!validation.valid) {
+            res.writeHead(400, bizHeaders);
+            res.end(JSON.stringify({ success: false, error: validation.error }));
+            return;
+          }
+          const nowIso = new Date().toISOString();
+          const enquiryId = 'ENQ-' + Date.now().toString(36).toUpperCase().slice(-5) + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
+          const record = {
+            id: enquiryId,
+            ...validation.data,
+            status: 'New',
+            adminNotes: '',
+            createdAt: nowIso,
+            updatedAt: nowIso
+          };
+          const existing = await getLiveBusinessEnquiries(true);
+          const nextList = [record, ...existing.filter((x) => x && x.id !== enquiryId)];
+          await Promise.all([
+            saveBusinessEnquiries(nextList),
+            nutrolixCore.firestorePatchBothDbs(`businessEnquiries/${enquiryId}`, record).catch(() => null)
+          ]);
+          res.writeHead(200, bizHeaders);
+          res.end(JSON.stringify({
+            success: true,
+            enquiry: record,
+            message: 'Thank you! Your business enquiry has been received by the Nutrolix leadership team.'
+          }));
+        } catch (err) {
+          res.writeHead(400, bizHeaders);
+          res.end(JSON.stringify({ success: false, error: 'Unable to submit enquiry. Please check your details and try again.' }));
+        }
+      });
+      return;
+    }
+
+    // All routes below require Admin authorization
+    const adminUser = await verifyBizAdmin();
+    if (!adminUser) {
+      res.writeHead(401, bizHeaders);
+      res.end(JSON.stringify({ success: false, error: 'Admin authentication required.' }));
+      return;
+    }
+
+    // 3. Admin GET/POST /api/admin/business-opportunities
+    if (reqPath === '/api/admin/business-opportunities') {
+      if (req.method === 'GET') {
+        const config = await getLiveBusinessOpportunitiesConfig(true);
+        res.writeHead(200, bizHeaders);
+        res.end(JSON.stringify({ success: true, config }));
+        return;
+      }
+      if (req.method === 'POST') {
+        let body = '';
+        req.on('data', (chunk) => { if (body.length < 250000) body += chunk; });
+        req.on('end', async () => {
+          try {
+            const parsed = JSON.parse(body || '{}');
+            const payload = (parsed && parsed.config && typeof parsed.config === 'object') ? parsed.config : parsed;
+            const saved = await saveBusinessOpportunitiesConfig(payload);
+            res.writeHead(200, bizHeaders);
+            res.end(JSON.stringify({ success: true, config: saved }));
+          } catch (err) {
+            res.writeHead(400, bizHeaders);
+            res.end(JSON.stringify({ success: false, error: 'Failed to save Business Opportunities settings.' }));
+          }
+        });
+        return;
+      }
+    }
+
+    // 4. Admin GET /api/admin/business-enquiries
+    if (reqPath === '/api/admin/business-enquiries' && req.method === 'GET') {
+      const list = await getLiveBusinessEnquiries(true);
+      res.writeHead(200, bizHeaders);
+      res.end(JSON.stringify({ success: true, enquiries: list, statuses: businessOpportunities.ENQUIRY_STATUSES }));
+      return;
+    }
+
+    // 5. Admin POST /api/admin/business-enquiries/status
+    if (reqPath === '/api/admin/business-enquiries/status' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => { if (body.length < 32768) body += chunk; });
+      req.on('end', async () => {
+        try {
+          const parsed = JSON.parse(body || '{}');
+          const id = String(parsed.id || '').trim();
+          const nextStatus = String(parsed.status || '').trim();
+          const adminNotes = parsed.adminNotes !== undefined ? String(parsed.adminNotes).trim().slice(0, 1000) : undefined;
+          if (!id) {
+            res.writeHead(400, bizHeaders);
+            res.end(JSON.stringify({ success: false, error: 'Enquiry ID is required.' }));
+            return;
+          }
+          if (nextStatus && !businessOpportunities.ENQUIRY_STATUSES.includes(nextStatus)) {
+            res.writeHead(400, bizHeaders);
+            res.end(JSON.stringify({ success: false, error: 'Invalid enquiry status.' }));
+            return;
+          }
+          const list = await getLiveBusinessEnquiries(true);
+          const idx = list.findIndex((item) => item && item.id === id);
+          if (idx < 0) {
+            res.writeHead(404, bizHeaders);
+            res.end(JSON.stringify({ success: false, error: 'Enquiry not found.' }));
+            return;
+          }
+          const updated = {
+            ...list[idx],
+            ...(nextStatus ? { status: nextStatus } : {}),
+            ...(adminNotes !== undefined ? { adminNotes } : {}),
+            updatedAt: new Date().toISOString()
+          };
+          list[idx] = updated;
+          await Promise.all([
+            saveBusinessEnquiries(list),
+            nutrolixCore.firestorePatchBothDbs(`businessEnquiries/${id}`, updated).catch(() => null)
+          ]);
+          res.writeHead(200, bizHeaders);
+          res.end(JSON.stringify({ success: true, enquiry: updated }));
+        } catch (_) {
+          res.writeHead(400, bizHeaders);
+          res.end(JSON.stringify({ success: false, error: 'Unable to update enquiry status.' }));
+        }
+      });
+      return;
+    }
+
+    // 6. Admin POST /api/admin/business-enquiries/delete
+    if (reqPath === '/api/admin/business-enquiries/delete' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (chunk) => { if (body.length < 16384) body += chunk; });
+      req.on('end', async () => {
+        try {
+          const parsed = JSON.parse(body || '{}');
+          const id = String(parsed.id || '').trim();
+          if (!id) {
+            res.writeHead(400, bizHeaders);
+            res.end(JSON.stringify({ success: false, error: 'Enquiry ID is required.' }));
+            return;
+          }
+          const list = await getLiveBusinessEnquiries(true);
+          const nextList = list.filter((item) => item && item.id !== id);
+          await Promise.all([
+            saveBusinessEnquiries(nextList),
+            nutrolixCore.firestoreDeleteBothDbs(`businessEnquiries/${id}`).catch(() => null)
+          ]);
+          res.writeHead(200, bizHeaders);
+          res.end(JSON.stringify({ success: true, deletedId: id }));
+        } catch (_) {
+          res.writeHead(400, bizHeaders);
+          res.end(JSON.stringify({ success: false, error: 'Unable to delete enquiry.' }));
+        }
+      });
+      return;
+    }
+
+    res.writeHead(405, bizHeaders);
+    res.end(JSON.stringify({ success: false, error: 'Method not allowed.' }));
+    return;
+  }
+
   // Admin Fast2SMS Automatic WhatsApp Order Updates Configuration & Test Endpoint
   if (reqPath === '/api/admin/whatsapp-automation' || reqPath === '/api/admin/whatsapp-automation/test') {
     const isTestReq = reqPath.endsWith('/test');
@@ -9017,6 +9495,8 @@ const server = http.createServer(async (req, res) => {
     '/blogs': 'blogs.html',
     '/about': 'about.html',
     '/contact': 'contact.html',
+    '/join-us': 'join-us.html',
+    '/join-us.html': 'join-us.html',
     '/faqs': 'faqs.html',
     '/privacy': 'privacy.html',
     '/terms': 'terms.html',

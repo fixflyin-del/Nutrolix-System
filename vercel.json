@@ -72,6 +72,8 @@
     { "source": "/article/(.*)", "destination": "/api/index.js?__page=/blog/$1" },
     { "source": "/about", "destination": "/api/index.js?__page=/about" },
     { "source": "/contact", "destination": "/api/index.js?__page=/contact" },
+    { "source": "/join-us", "destination": "/api/index.js?__page=/join-us" },
+    { "source": "/join-us/(.*)", "destination": "/api/index.js?__page=/join-us" },
     { "source": "/faqs", "destination": "/api/index.js?__page=/faqs" },
     { "source": "/privacy", "destination": "/api/index.js?__page=/privacy" },
     { "source": "/terms", "destination": "/api/index.js?__page=/terms" },
