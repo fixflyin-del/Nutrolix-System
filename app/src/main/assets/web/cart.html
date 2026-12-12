@@ -606,12 +606,16 @@
               <span>Coupon Discount (<span id="couponCodeLabel"></span>)</span>
               <span id="summaryCouponDiscount" class="font-bold">-₹0</span>
             </div>
-            <div class="flex justify-between text-slate-600">
-              <span class="flex items-center space-x-1">
-                <span>Shipping Fee</span>
-                <i class="fa-solid fa-circle-info text-[11px] text-slate-400" title="Free above ₹499"></i>
-              </span>
-              <span id="summaryShipping" class="font-bold text-emerald-600">FREE</span>
+            <div class="space-y-0.5">
+              <div class="flex justify-between items-center text-slate-600">
+                <span class="flex items-center flex-wrap gap-1.5">
+                  <span>Shipping Fee</span>
+                  <span id="summaryShippingZoneBadge" class="hidden text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"></span>
+                  <i id="summaryShippingInfoIcon" class="fa-solid fa-circle-info text-[11px] text-slate-400" title="Maharashtra & All India rates"></i>
+                </span>
+                <span id="summaryShipping" class="font-bold text-emerald-600">FREE</span>
+              </div>
+              <div id="summaryShippingRatesHint" class="text-[10px] text-slate-400 font-semibold"></div>
             </div>
             <div id="codCostSummaryRow" class="hidden flex justify-between text-amber-700">
               <span class="flex items-center space-x-1">
@@ -976,22 +980,108 @@
       try { sessionStorage.removeItem('nutrolix_checkout_idem'); } catch (_) {}
     }
 
+    function parseNonNegativeSetting(val, fallback) {
+      if (val === undefined || val === null || val === '') return fallback;
+      const n = Number(val);
+      return (Number.isFinite(n) && n >= 0) ? Math.round(n * 100) / 100 : fallback;
+    }
+
     function getStoreSettings() {
       try {
         const s = JSON.parse(localStorage.getItem('nutrolix_store_settings') || '{}');
-        const freeThreshold = s.freeDeliveryThreshold !== undefined
-          ? Number(s.freeDeliveryThreshold)
-          : (s.freeDeliveryAbove !== undefined ? Number(s.freeDeliveryAbove) : 499);
+        const freeThreshold = parseNonNegativeSetting(
+          s.freeDeliveryThreshold !== undefined ? s.freeDeliveryThreshold : s.freeDeliveryAbove,
+          499
+        );
+        const legacyFee = parseNonNegativeSetting(s.deliveryFee, 49);
+        const maharashtraDeliveryFee = parseNonNegativeSetting(s.maharashtraDeliveryFee, legacyFee);
+        const allIndiaDeliveryFee = parseNonNegativeSetting(s.allIndiaDeliveryFee, legacyFee);
         return {
-          deliveryFee: s.deliveryFee !== undefined ? Number(s.deliveryFee) : 49,
+          deliveryFee: allIndiaDeliveryFee,
+          maharashtraDeliveryFee,
+          allIndiaDeliveryFee,
           freeDeliveryThreshold: freeThreshold,
           codEnabled: s.codEnabled !== false,
           announcement: s.announcement || '🔥 Flat 10% OFF on all functional foods! Code: NUTRO10 • Free Delivery Above ₹499',
           announcementActive: s.announcementActive !== false
         };
       } catch (_) {
-        return { deliveryFee: 49, freeDeliveryThreshold: 499, codEnabled: true };
+        return {
+          deliveryFee: 49,
+          maharashtraDeliveryFee: 49,
+          allIndiaDeliveryFee: 49,
+          freeDeliveryThreshold: 499,
+          codEnabled: true
+        };
       }
+    }
+
+    function isMaharashtraDeliveryLocation(loc) {
+      const rawState = String((loc && loc.state) || '').trim();
+      if (rawState) {
+        return /\bmaharashtra\b|\bmh\b/i.test(rawState);
+      }
+      const rawPin = String((loc && loc.pincode) || '').replace(/\D/g, '').slice(0, 6);
+      if (rawPin.length === 6) {
+        return /^(40[0-24-9]|41\d|42\d|43\d|44[0-5])\d{3}$/.test(rawPin);
+      }
+      const rawCity = String((loc && loc.city) || '').trim();
+      if (rawCity) {
+        return /\b(mumbai|navi mumbai|pune|thane|panvel|nagpur|nashik|aurangabad|sambhajinagar|solapur|kolhapur|satara|sangli|amravati|jalgaon|akola|latur|ahmednagar|taloja|kharghar|vashi|nerul|kamothe|kalamboli|kalyan|dombivli|vasai|virar|pimpri|chinchwad|ulwe|belapur|airoli|ghansoli|sanpada)\b/i.test(rawCity);
+      }
+      return false;
+    }
+
+    function getActiveCartDeliveryLocation() {
+      if (!window.isAddingNewAddress && typeof selectedSavedAddress !== 'undefined' && selectedSavedAddress) {
+        const sState = String(selectedSavedAddress.state || '').trim();
+        const sPin = String(selectedSavedAddress.pincode || '').replace(/\D/g, '').slice(0, 6);
+        const sCity = String(selectedSavedAddress.city || '').trim();
+        if (sState || sPin || sCity) {
+          return { state: sState, pincode: sPin, city: sCity, hasLocation: true };
+        }
+      }
+      const inpState = String(document.getElementById('custState')?.value || '').trim();
+      const inpPin = String(document.getElementById('custPincode')?.value || '').replace(/\D/g, '').slice(0, 6);
+      const inpCity = String(document.getElementById('custCity')?.value || '').trim();
+      if (inpState || inpPin || inpCity) {
+        return { state: inpState, pincode: inpPin, city: inpCity, hasLocation: true };
+      }
+      try {
+        const prof = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}') || {};
+        const pState = String(prof.state || '').trim();
+        const pPin = String(prof.pincode || '').replace(/\D/g, '').slice(0, 6);
+        const pCity = String(prof.city || '').trim();
+        if (pState || pPin || pCity) {
+          return { state: pState, pincode: pPin, city: pCity, hasLocation: true };
+        }
+      } catch (_) {}
+      return { state: '', pincode: '', city: '', hasLocation: false };
+    }
+
+    function resolveLiveCartShipping(subtotal, settings, overrideLoc = null) {
+      const s = settings || getStoreSettings();
+      const loc = overrideLoc || getActiveCartDeliveryLocation();
+      const mhFee = parseNonNegativeSetting(s.maharashtraDeliveryFee, parseNonNegativeSetting(s.deliveryFee, 49));
+      const allIndiaFee = parseNonNegativeSetting(s.allIndiaDeliveryFee, parseNonNegativeSetting(s.deliveryFee, 49));
+      const freeThreshold = parseNonNegativeSetting(s.freeDeliveryThreshold, 499);
+      const isMH = isMaharashtraDeliveryLocation(loc);
+      const zoneFee = isMH ? mhFee : allIndiaFee;
+      const shippingZone = isMH ? 'Maharashtra' : 'All India';
+      const cleanSub = Math.max(0, Number(subtotal) || 0);
+      const isFreeShipping = cleanSub <= 0 || cleanSub >= freeThreshold;
+      const shipping = isFreeShipping ? 0 : zoneFee;
+      return {
+        shipping,
+        zoneFee,
+        shippingZone,
+        isMaharashtra: isMH,
+        hasLocation: Boolean(loc && (loc.hasLocation || loc.state || loc.pincode || loc.city)),
+        isFreeShipping,
+        freeThreshold,
+        maharashtraDeliveryFee: mhFee,
+        allIndiaDeliveryFee: allIndiaFee
+      };
     }
 
     let customerOrderHistoryState = {
@@ -1456,6 +1546,7 @@
       // Server-side authoritative verification (supports freshly created hidden coupons & enforces firstOrderOnly, minOrder, maxDiscount & active status)
       try {
         const host = window.NUTROLIX_API_HOST || '';
+        const activeLoc = getActiveCartDeliveryLocation();
         const valRes = await fetch(host + '/api/coupons/validate', {
           method: 'POST',
           cache: 'no-store',
@@ -1468,7 +1559,10 @@
             customerEmail: custId.email,
             uid: custId.uid,
             orderSource: isAppUser ? 'App' : 'Website',
-            platform: isAppUser ? 'android_app' : 'web'
+            platform: isAppUser ? 'android_app' : 'web',
+            state: activeLoc.state,
+            pincode: activeLoc.pincode,
+            deliveryAddress: { state: activeLoc.state, pincode: activeLoc.pincode, city: activeLoc.city }
           })
         });
         const valData = await valRes.json().catch(() => null);
@@ -1632,8 +1726,8 @@
       window.activeFoodDiscount = 0;
       window.activeFoodOfferType = null;
 
-      const isFreeShipping = subtotal >= settings.freeDeliveryThreshold;
-      const shipping = (subtotal === 0 || isFreeShipping) ? 0 : settings.deliveryFee;
+      const shipInfo = resolveLiveCartShipping(subtotal, settings);
+      const shipping = shipInfo.shipping;
       const basePayable = Math.max(0, subtotal - bd.totalDiscount + shipping);
       const selectedPm = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'PayU Online Payment';
       const isCodSelected = (selectedPm.toLowerCase().includes('cod') || selectedPm.toLowerCase().includes('cash')) && !selectedPm.toLowerCase().includes('payu') && !selectedPm.toLowerCase().includes('online');
@@ -1663,13 +1757,48 @@
 
       document.getElementById('summaryMrpTotal').innerText = `₹${mrpTotal}`;
       document.getElementById('summaryProductDiscount').innerText = `-₹${productDiscount}`;
-      document.getElementById('summaryShipping').innerText = shipping === 0 ? 'FREE' : `₹${shipping}`;
+
+      const shipEl = document.getElementById('summaryShipping');
+      if (shipEl) {
+        shipEl.innerText = shipping === 0 ? 'FREE' : `₹${shipping}`;
+        shipEl.className = shipping === 0 ? 'font-bold text-emerald-600' : 'font-bold text-slate-900';
+      }
+      const zoneBadge = document.getElementById('summaryShippingZoneBadge');
+      if (zoneBadge) {
+        if (subtotal > 0 && shipInfo.hasLocation) {
+          zoneBadge.innerText = shipInfo.shippingZone;
+          zoneBadge.className = shipInfo.isMaharashtra
+            ? 'text-[10px] font-black px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200'
+            : 'text-[10px] font-black px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200';
+        } else {
+          zoneBadge.classList.add('hidden');
+        }
+      }
+      const shipInfoIcon = document.getElementById('summaryShippingInfoIcon');
+      if (shipInfoIcon) {
+        shipInfoIcon.title = shipInfo.freeThreshold > 0
+          ? `Maharashtra: ₹${shipInfo.maharashtraDeliveryFee} • Rest of India: ₹${shipInfo.allIndiaDeliveryFee} • Free on orders ≥ ₹${shipInfo.freeThreshold}`
+          : 'Free Delivery on all orders';
+      }
+      const shipRatesHint = document.getElementById('summaryShippingRatesHint');
+      if (shipRatesHint) {
+        if (subtotal > 0 && !shipInfo.isFreeShipping) {
+          const freeNote = shipInfo.freeThreshold > 0 ? ` • Free ≥ ₹${shipInfo.freeThreshold}` : '';
+          shipRatesHint.textContent = shipInfo.maharashtraDeliveryFee !== shipInfo.allIndiaDeliveryFee
+            ? `Maharashtra: ₹${shipInfo.maharashtraDeliveryFee} • Rest of India: ₹${shipInfo.allIndiaDeliveryFee}${freeNote}`
+            : (shipInfo.freeThreshold > 0 ? `Free delivery on orders ₹${shipInfo.freeThreshold} & above` : '');
+        } else {
+          shipRatesHint.textContent = '';
+        }
+      }
+
       document.getElementById('summaryGrandTotal').innerText = `₹${grandTotal}`;
       document.getElementById('totalSavedText').innerText = `You save ₹${totalSaved}`;
 
       renderOfferProgressBars({
         subtotal,
-        settings
+        settings,
+        shipInfo
       });
     }
 
@@ -1701,7 +1830,8 @@
 
       const subtotal = Number(ctx && ctx.subtotal) || 0;
       const settings = (ctx && ctx.settings) || getStoreSettings();
-      const freeThreshold = Math.max(1, Number(settings.freeDeliveryThreshold || 499));
+      const shipInfo = (ctx && ctx.shipInfo) || resolveLiveCartShipping(subtotal, settings);
+      const freeThreshold = Math.max(0, Number(shipInfo.freeThreshold));
       const isAppUser = typeof window.isNutrolixAndroidApp === 'function' && window.isNutrolixAndroidApp();
 
       if (subtotal <= 0) {
@@ -1713,13 +1843,16 @@
       const rows = [];
 
       // 1. Free Delivery Progress Bar (Green Truck + Forest-to-Lime Gradient)
-      const freeRemaining = Math.max(0, Math.ceil(freeThreshold - subtotal));
-      const freePct = Math.min(100, Math.max(0, Math.round((subtotal / freeThreshold) * 100)));
+      const freeRemaining = freeThreshold > 0 ? Math.max(0, Math.ceil(freeThreshold - subtotal)) : 0;
+      const freePct = freeThreshold > 0
+        ? Math.min(100, Math.max(0, Math.round((subtotal / freeThreshold) * 100)))
+        : 100;
+      const savedFeeAmt = shipInfo.zoneFee;
       rows.push({
         iconHtml: `<i class="fa-solid fa-truck-fast text-emerald-700 text-base sm:text-lg shrink-0"></i>`,
         labelHtml: freeRemaining > 0
           ? `Add <span class="font-black text-slate-950">₹${freeRemaining}</span> for <span class="text-emerald-700 font-black">FREE Delivery</span>`
-          : `<span class="text-emerald-800 font-black">FREE Delivery Unlocked!</span> <span class="text-xs font-bold text-emerald-700">🎉 Saved ₹${settings.deliveryFee || 49}</span>`,
+          : `<span class="text-emerald-800 font-black">FREE Delivery Unlocked!</span>${savedFeeAmt > 0 ? ` <span class="text-xs font-bold text-emerald-700">🎉 Saved ₹${savedFeeAmt}</span>` : ''}`,
         pct: freePct,
         barGradient: 'from-[#047857] via-[#22c55e] to-[#84cc16]',
         actionHtml: '',
@@ -1988,6 +2121,9 @@
           </div>
         `;
       }).join('');
+      if (typeof renderSummary === 'function' && Array.isArray(cart)) {
+        try { renderSummary(); } catch (_) {}
+      }
     }
 
     window.selectDeliveryAddress = function(index) {
@@ -2015,6 +2151,7 @@
       } catch (_) {}
 
       checkAndRenderSavedAddresses();
+      if (typeof renderSummary === 'function') renderSummary();
 
       try {
         const user = window.getNutrolixUser ? window.getNutrolixUser() : null;
@@ -2053,6 +2190,7 @@
       }
 
       checkAndRenderSavedAddresses();
+      if (typeof renderSummary === 'function') renderSummary();
       window.updateCartPhoneOkButtonState();
 
       const formCard = document.getElementById('newAddressFormCard');
@@ -2285,6 +2423,9 @@
         el.innerHTML = `<span class="text-emerald-700 font-black">PIN Code:</span> ${pin}`;
       } else {
         el.textContent = 'PIN, City & State not set — Tap Edit to fill';
+      }
+      if (typeof renderSummary === 'function' && Array.isArray(cart)) {
+        try { renderSummary(); } catch (_) {}
       }
     };
 
@@ -3271,7 +3412,8 @@
       const couponBd = getCombinedCouponBreakdown(subtotal);
       const couponDiscount = couponBd.totalDiscount;
       const foodDiscount = 0;
-      const shipping = subtotal >= settings.freeDeliveryThreshold ? 0 : settings.deliveryFee;
+      const orderShipInfo = resolveLiveCartShipping(subtotal, settings, { state, pincode, city, hasLocation: true });
+      const shipping = orderShipInfo.shipping;
       const basePayable = Math.max(0, subtotal - couponDiscount + shipping);
       const isCodOrder = (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash')) && !paymentMethod.toLowerCase().includes('payu') && !paymentMethod.toLowerCase().includes('online');
       const codCost = (isCodOrder && basePayable > 0) ? Math.round(basePayable * 0.02) : 0;
@@ -3338,6 +3480,7 @@
         additionalCouponCode: couponBd.promoCoupon ? couponBd.promoCoupon.code : null,
         appliedCoupons: couponBd.appliedCoupons,
         shipping,
+        shippingZone: orderShipInfo.shippingZone,
         codCost,
         codCostPercent: isCodOrder ? 2 : 0,
         grandTotal,

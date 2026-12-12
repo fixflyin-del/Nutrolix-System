@@ -4,6 +4,8 @@
   "isOpen": true,
   "storeOpen": true,
   "deliveryFee": 49,
+  "maharashtraDeliveryFee": 49,
+  "allIndiaDeliveryFee": 49,
   "freeDeliveryAbove": 499,
   "freeDeliveryThreshold": 499,
   "announcement": "⚡ SPECIAL OFFER: Get 15% OFF on your first nutrition order with code NUTRO15! Free Delivery on orders above ₹499",

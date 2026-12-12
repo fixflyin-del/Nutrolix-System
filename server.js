@@ -478,6 +478,57 @@ const NO_STORE_JSON_HEADERS = {
   'Expires': '0'
 };
 
+function parseNonNegativeAmount(val, fallback) {
+  if (val === undefined || val === null || val === '') return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.round(n * 100) / 100;
+}
+
+function isMaharashtraLocation({ state = '', pincode = '', deliveryAddress = null } = {}) {
+  const addr = (deliveryAddress && typeof deliveryAddress === 'object') ? deliveryAddress : {};
+  const rawState = String(state || addr.state || '').trim();
+  if (rawState) {
+    return /\bmaharashtra\b|\bmh\b/i.test(rawState);
+  }
+  const rawPin = String(pincode || addr.pincode || addr.pin || '').replace(/\D/g, '').slice(0, 6);
+  if (rawPin.length === 6) {
+    // Official India Post Maharashtra PIN circles: 400xxx-402xxx and 404xxx-445xxx (403xxx is Goa)
+    return /^(40[0-24-9]|41\d|42\d|43\d|44[0-5])\d{3}$/.test(rawPin);
+  }
+  const rawCity = String(addr.city || '').trim();
+  if (rawCity) {
+    return /\b(mumbai|navi mumbai|pune|thane|panvel|nagpur|nashik|aurangabad|sambhajinagar|solapur|kolhapur|satara|sangli|amravati|jalgaon|akola|latur|ahmednagar|taloja|kharghar|vashi|nerul|kamothe|kalamboli|kalyan|dombivli|vasai|virar|pimpri|chinchwad|ulwe|belapur|airoli|ghansoli|sanpada)\b/i.test(rawCity);
+  }
+  return false;
+}
+
+function resolveDeliveryFeeForLocation(settings = {}, { state = '', pincode = '', deliveryAddress = null, subtotal = 0 } = {}) {
+  const fallbackFee = parseNonNegativeAmount(settings.deliveryFee, 49);
+  const maharashtraDeliveryFee = parseNonNegativeAmount(settings.maharashtraDeliveryFee, fallbackFee);
+  const allIndiaDeliveryFee = parseNonNegativeAmount(settings.allIndiaDeliveryFee, fallbackFee);
+  const freeThreshold = parseNonNegativeAmount(
+    settings.freeDeliveryThreshold !== undefined ? settings.freeDeliveryThreshold : settings.freeDeliveryAbove,
+    499
+  );
+  const isMH = isMaharashtraLocation({ state, pincode, deliveryAddress });
+  const zoneFee = isMH ? maharashtraDeliveryFee : allIndiaDeliveryFee;
+  const shippingZone = isMH ? 'Maharashtra' : 'All India';
+  const cleanSub = Math.max(0, Number(subtotal) || 0);
+  const isFreeDelivery = cleanSub <= 0 || cleanSub >= freeThreshold;
+  const shipping = isFreeDelivery ? 0 : zoneFee;
+  return {
+    shipping,
+    appliedDeliveryFee: zoneFee,
+    shippingZone,
+    isMaharashtra: isMH,
+    isFreeDelivery,
+    freeThreshold,
+    maharashtraDeliveryFee,
+    allIndiaDeliveryFee
+  };
+}
+
 function normalizeStoreSettingsPayload(raw, prev = {}) {
   const baseDefaults = {
     storeName: 'Nutrolix',
@@ -485,6 +536,8 @@ function normalizeStoreSettingsPayload(raw, prev = {}) {
     isOpen: true,
     storeOpen: true,
     deliveryFee: 49,
+    maharashtraDeliveryFee: 49,
+    allIndiaDeliveryFee: 49,
     freeDeliveryAbove: 499,
     freeDeliveryThreshold: 499,
     announcement: '⚡ SPECIAL OFFER: Get 15% OFF on your first nutrition order with code NUTRO15! Free Delivery on orders above ₹499',
@@ -498,25 +551,50 @@ function normalizeStoreSettingsPayload(raw, prev = {}) {
     cloudinaryApiKey: '',
     cloudinaryApiSecret: ''
   };
-  const merged = { ...baseDefaults, ...(prev || {}), ...(raw || {}) };
-  const resolvedOpen = raw && raw.isOpen !== undefined
-    ? Boolean(raw.isOpen)
-    : (raw && raw.storeOpen !== undefined ? Boolean(raw.storeOpen) : Boolean(merged.isOpen !== false && merged.storeOpen !== false));
-  const resolvedFree = Number(
-    (raw && raw.freeDeliveryAbove !== undefined ? raw.freeDeliveryAbove
-      : (raw && raw.freeDeliveryThreshold !== undefined ? raw.freeDeliveryThreshold
-        : (merged.freeDeliveryAbove !== undefined ? merged.freeDeliveryAbove : merged.freeDeliveryThreshold))) || 499
+  const safeRaw = (raw && typeof raw === 'object') ? raw : {};
+  const safePrev = (prev && typeof prev === 'object') ? prev : {};
+  const merged = { ...baseDefaults, ...safePrev, ...safeRaw };
+  const resolvedOpen = safeRaw.isOpen !== undefined
+    ? Boolean(safeRaw.isOpen)
+    : (safeRaw.storeOpen !== undefined ? Boolean(safeRaw.storeOpen) : Boolean(merged.isOpen !== false && merged.storeOpen !== false));
+
+  const rawFreeCandidate = safeRaw.freeDeliveryThreshold !== undefined
+    ? safeRaw.freeDeliveryThreshold
+    : (safeRaw.freeDeliveryAbove !== undefined
+      ? safeRaw.freeDeliveryAbove
+      : (safePrev.freeDeliveryThreshold !== undefined
+        ? safePrev.freeDeliveryThreshold
+        : safePrev.freeDeliveryAbove));
+  const resolvedFree = parseNonNegativeAmount(rawFreeCandidate, 499);
+
+  const legacyFeeFallback = parseNonNegativeAmount(
+    safeRaw.deliveryFee !== undefined ? safeRaw.deliveryFee : safePrev.deliveryFee,
+    49
   );
-  const resolvedCod = raw && raw.codEnabled !== undefined
-    ? Boolean(raw.codEnabled)
+  const rawMhCandidate = safeRaw.maharashtraDeliveryFee !== undefined
+    ? safeRaw.maharashtraDeliveryFee
+    : (safePrev.maharashtraDeliveryFee !== undefined ? safePrev.maharashtraDeliveryFee : legacyFeeFallback);
+  const rawAllIndiaCandidate = safeRaw.allIndiaDeliveryFee !== undefined
+    ? safeRaw.allIndiaDeliveryFee
+    : (safeRaw.deliveryFee !== undefined
+      ? safeRaw.deliveryFee
+      : (safePrev.allIndiaDeliveryFee !== undefined ? safePrev.allIndiaDeliveryFee : legacyFeeFallback));
+
+  const resolvedMhFee = parseNonNegativeAmount(rawMhCandidate, 49);
+  const resolvedAllIndiaFee = parseNonNegativeAmount(rawAllIndiaCandidate, 49);
+
+  const resolvedCod = safeRaw.codEnabled !== undefined
+    ? Boolean(safeRaw.codEnabled)
     : (merged.codEnabled !== false);
   merged.isOpen = resolvedOpen;
   merged.storeOpen = resolvedOpen;
   merged.codEnabled = resolvedCod;
   merged.freeDeliveryAbove = resolvedFree;
   merged.freeDeliveryThreshold = resolvedFree;
-  merged.deliveryFee = Number(merged.deliveryFee !== undefined ? merged.deliveryFee : 49);
-  merged.taxPercent = Number(merged.taxPercent !== undefined ? merged.taxPercent : 5.0);
+  merged.maharashtraDeliveryFee = resolvedMhFee;
+  merged.allIndiaDeliveryFee = resolvedAllIndiaFee;
+  merged.deliveryFee = resolvedAllIndiaFee;
+  merged.taxPercent = parseNonNegativeAmount(merged.taxPercent, 5.0);
   merged.announcementActive = merged.announcementActive !== false;
   merged.updatedAt = new Date().toISOString();
   return merged;
@@ -1486,7 +1564,10 @@ async function validateAndCalculateOrderPricing({
   orderSource = '',
   platform = '',
   paymentMethod = '',
-  excludeOrderId = ''
+  excludeOrderId = '',
+  deliveryAddress = null,
+  state = '',
+  pincode = ''
 } = {}) {
   const settingsFile = path.join(PUBLIC_DIR, 'data', 'store_settings.json');
   const [storedSettings, adminCoupons] = await Promise.all([
@@ -1594,9 +1675,13 @@ async function validateAndCalculateOrderPricing({
   const appliedCoupons = [appCoupon ? appCoupon.code : null, promoCoupon ? promoCoupon.code : null].filter(Boolean);
   const combinedCouponCode = appliedCoupons.length > 0 ? appliedCoupons.join(' + ') : null;
 
-  const freeThreshold = Number(settings.freeDeliveryThreshold || settings.freeDeliveryAbove || 499);
-  const deliveryFee = Number(settings.deliveryFee !== undefined ? settings.deliveryFee : 49);
-  const shipping = (subtotal <= 0 || subtotal >= freeThreshold) ? 0 : deliveryFee;
+  const deliveryCalc = resolveDeliveryFeeForLocation(settings, {
+    state,
+    pincode,
+    deliveryAddress,
+    subtotal
+  });
+  const shipping = deliveryCalc.shipping;
   const basePayable = Math.max(0, Math.round((subtotal - totalDiscount + shipping) * 100) / 100);
   const pmLower = String(paymentMethod || '').trim().toLowerCase();
   const isCodPayment = Boolean(pmLower) && (pmLower.includes('cod') || pmLower.includes('cash')) && !pmLower.includes('payu') && !pmLower.includes('online');
@@ -1612,6 +1697,12 @@ async function validateAndCalculateOrderPricing({
     foodDiscount: 0,
     foodOfferType: null,
     shipping,
+    shippingZone: deliveryCalc.shippingZone,
+    isMaharashtra: deliveryCalc.isMaharashtra,
+    appliedDeliveryFee: deliveryCalc.appliedDeliveryFee,
+    maharashtraDeliveryFee: deliveryCalc.maharashtraDeliveryFee,
+    allIndiaDeliveryFee: deliveryCalc.allIndiaDeliveryFee,
+    freeDeliveryThreshold: deliveryCalc.freeThreshold,
     codCost,
     codCostPercent,
     grandTotal,
@@ -4776,7 +4867,10 @@ const server = http.createServer(async (req, res) => {
             orderSource: order.orderSource,
             platform: order.platform,
             paymentMethod: order.paymentMethod || '',
-            excludeOrderId: order.orderId
+            excludeOrderId: order.orderId,
+            deliveryAddress: order.deliveryAddress || null,
+            state: (order.deliveryAddress && order.deliveryAddress.state) || rawPayload.state || '',
+            pincode: (order.deliveryAddress && order.deliveryAddress.pincode) || rawPayload.pincode || ''
           });
           if (!pricing.couponValid) {
             res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -4804,6 +4898,7 @@ const server = http.createServer(async (req, res) => {
             order.couponCode = pricing.couponCode;
             order.appliedCoupons = pricing.appliedCoupons;
             order.shipping = pricing.shipping;
+            order.shippingZone = pricing.shippingZone;
             order.codCost = pricing.codCost;
             order.codCostPercent = pricing.codCostPercent;
             order.grandTotal = pricing.grandTotal;
@@ -5288,7 +5383,10 @@ const server = http.createServer(async (req, res) => {
           uid: payload.uid || '',
           orderSource: payload.orderSource || '',
           platform: payload.platform || '',
-          paymentMethod: payload.paymentMethod || ''
+          paymentMethod: payload.paymentMethod || '',
+          deliveryAddress: payload.deliveryAddress || null,
+          state: payload.state || (payload.deliveryAddress && payload.deliveryAddress.state) || '',
+          pincode: payload.pincode || (payload.deliveryAddress && payload.deliveryAddress.pincode) || ''
         });
         const matchedTargetCoupon = requestedCode === 'APP10'
           ? pricing.appCoupon
@@ -5309,6 +5407,9 @@ const server = http.createServer(async (req, res) => {
           totalDiscount: pricing.discount,
           subtotal: pricing.subtotal,
           shipping: pricing.shipping,
+          shippingZone: pricing.shippingZone,
+          appliedDeliveryFee: pricing.appliedDeliveryFee,
+          freeDeliveryThreshold: pricing.freeDeliveryThreshold,
           codCost: pricing.codCost,
           codCostPercent: pricing.codCostPercent,
           grandTotal: pricing.grandTotal
@@ -5870,7 +5971,10 @@ const server = http.createServer(async (req, res) => {
           orderSource: payuOrderSource,
           platform: orderData.platform || (payuOrderSource === 'App' ? 'android_app' : 'web'),
           paymentMethod: 'PayU Online Payment',
-          excludeOrderId: orderId
+          excludeOrderId: orderId,
+          deliveryAddress: orderData.deliveryAddress || null,
+          state: orderData.state || (orderData.deliveryAddress && orderData.deliveryAddress.state) || '',
+          pincode: orderData.pincode || (orderData.deliveryAddress && orderData.deliveryAddress.pincode) || ''
         });
         if (!pricing.couponValid) {
           res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
@@ -5936,6 +6040,7 @@ const server = http.createServer(async (req, res) => {
           appliedCoupons: pricing.appliedCoupons,
           foodOfferType: null,
           shipping: pricing.subtotal > 0 ? pricing.shipping : (Number.isFinite(Number(orderData.shipping)) ? Number(orderData.shipping) : 0),
+          shippingZone: pricing.shippingZone || orderData.shippingZone || '',
           codCost: 0,
           codCostPercent: 0,
           customerPhone: phone,

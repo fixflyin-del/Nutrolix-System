@@ -2857,14 +2857,50 @@
           s = JSON.parse(localStorage.getItem('nutrolix_store_settings') || 'null');
         } catch (_) {}
       }
-      const rawThreshold = s && s.freeDeliveryThreshold !== undefined
-        ? Number(s.freeDeliveryThreshold)
-        : (s && s.freeDeliveryAbove !== undefined ? Number(s.freeDeliveryAbove) : 499);
-      const rawFee = s && s.deliveryFee !== undefined ? Number(s.deliveryFee) : 49;
-      return {
-        freeDeliveryThreshold: Number.isFinite(rawThreshold) && rawThreshold >= 0 ? rawThreshold : 499,
-        deliveryFee: Number.isFinite(rawFee) && rawFee >= 0 ? rawFee : 49
+      const parseFee = (val, fallback) => {
+        if (val === undefined || val === null || val === '') return fallback;
+        const n = Number(val);
+        return (Number.isFinite(n) && n >= 0) ? Math.round(n * 100) / 100 : fallback;
       };
+      const freeDeliveryThreshold = parseFee(
+        s && s.freeDeliveryThreshold !== undefined ? s.freeDeliveryThreshold : (s && s.freeDeliveryAbove),
+        499
+      );
+      const legacyFee = parseFee(s && s.deliveryFee, 49);
+      const maharashtraDeliveryFee = parseFee(s && s.maharashtraDeliveryFee, legacyFee);
+      const allIndiaDeliveryFee = parseFee(s && s.allIndiaDeliveryFee, legacyFee);
+      return {
+        freeDeliveryThreshold,
+        deliveryFee: allIndiaDeliveryFee,
+        maharashtraDeliveryFee,
+        allIndiaDeliveryFee
+      };
+    }
+
+    function detectSavedDrawerLocationZone() {
+      try {
+        let loc = null;
+        const savedAddrs = JSON.parse(localStorage.getItem('nutrolix_saved_addresses') || '[]');
+        if (Array.isArray(savedAddrs) && savedAddrs.length) {
+          loc = savedAddrs.find((a) => a && a.isDefault) || savedAddrs[0];
+        }
+        if (!loc || (!loc.state && !loc.pincode && !loc.city)) {
+          loc = JSON.parse(localStorage.getItem('nutrolix_user_profile') || 'null');
+        }
+        if (!loc) return { hasLocation: false, isMaharashtra: false };
+        const stateStr = String(loc.state || '').trim();
+        const pinStr = String(loc.pincode || '').replace(/\D/g, '').slice(0, 6);
+        const cityStr = String(loc.city || '').trim();
+        if (!stateStr && !pinStr && !cityStr) return { hasLocation: false, isMaharashtra: false };
+        if (stateStr) return { hasLocation: true, isMaharashtra: /\bmaharashtra\b|\bmh\b/i.test(stateStr) };
+        if (pinStr.length === 6) return { hasLocation: true, isMaharashtra: /^(40[0-24-9]|41\d|42\d|43\d|44[0-5])\d{3}$/.test(pinStr) };
+        return {
+          hasLocation: true,
+          isMaharashtra: /\b(mumbai|navi mumbai|pune|thane|panvel|nagpur|nashik|aurangabad|sambhajinagar|solapur|kolhapur|taloja|kharghar|vashi|nerul|kamothe|kalamboli)\b/i.test(cityStr)
+        };
+      } catch (_) {
+        return { hasLocation: false, isMaharashtra: false };
+      }
     }
 
     window.openCartDrawer = function() {
@@ -2881,7 +2917,7 @@
 
     function renderCartDrawer() {
       const container = document.getElementById('cartDrawerItems');
-      const { freeDeliveryThreshold, deliveryFee } = getLiveDeliverySettings();
+      const { freeDeliveryThreshold, maharashtraDeliveryFee, allIndiaDeliveryFee } = getLiveDeliverySettings();
       const shippingEl = document.getElementById('cartDrawerShipping');
 
       if (!window.nutroCart.length) {
@@ -2944,8 +2980,23 @@
         document.getElementById('freeShippingText').textContent = `Add ₹${remaining} more for FREE Delivery!`;
       }
       if (shippingEl) {
-        shippingEl.textContent = isFreeDelivery ? 'FREE' : `₹${deliveryFee}`;
-        shippingEl.className = isFreeDelivery ? 'font-bold text-emerald-600' : 'font-bold text-slate-700';
+        if (isFreeDelivery) {
+          shippingEl.textContent = 'FREE';
+          shippingEl.className = 'font-bold text-emerald-600';
+        } else {
+          const locZone = detectSavedDrawerLocationZone();
+          if (locZone.hasLocation) {
+            const fee = locZone.isMaharashtra ? maharashtraDeliveryFee : allIndiaDeliveryFee;
+            shippingEl.textContent = fee === 0 ? 'FREE' : `₹${fee} (${locZone.isMaharashtra ? 'MH' : 'India'})`;
+            shippingEl.className = fee === 0 ? 'font-bold text-emerald-600' : 'font-bold text-slate-700';
+          } else if (maharashtraDeliveryFee !== allIndiaDeliveryFee) {
+            shippingEl.textContent = `₹${maharashtraDeliveryFee} MH / ₹${allIndiaDeliveryFee} India`;
+            shippingEl.className = 'font-bold text-slate-700 text-xs';
+          } else {
+            shippingEl.textContent = allIndiaDeliveryFee === 0 ? 'FREE' : `₹${allIndiaDeliveryFee}`;
+            shippingEl.className = allIndiaDeliveryFee === 0 ? 'font-bold text-emerald-600' : 'font-bold text-slate-700';
+          }
+        }
       }
     }
 

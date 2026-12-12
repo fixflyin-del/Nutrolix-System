@@ -749,36 +749,66 @@
             </div>
           </div>
 
-          <!-- Section 2: Delivery Fees & Free Delivery Threshold (Point 4) -->
+          <!-- Section 2: State-Wise Delivery Charges & Free Delivery Threshold -->
           <div class="bg-white border border-slate-200 rounded-3xl p-5 shadow-sm space-y-4">
-            <div class="flex items-center space-x-2.5 pb-3 border-b border-slate-100">
-              <div class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black text-sm">
-                <i class="fa-solid fa-truck-fast"></i>
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div class="flex items-center space-x-2.5">
+                <div class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black text-sm shrink-0">
+                  <i class="fa-solid fa-truck-fast"></i>
+                </div>
+                <div>
+                  <h3 class="text-sm font-black text-slate-900">Delivery Charges &amp; Free Delivery Rules</h3>
+                  <p class="text-[11px] text-slate-500">Live connected to Customer Website &amp; Android App checkout</p>
+                </div>
               </div>
+              <button type="button" onclick="window.saveAllStoreSettings()" class="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black shadow-sm transition active:scale-95 flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+                <span>Save Delivery Charges</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <h3 class="text-sm font-black text-slate-900">Delivery Charges & Free Delivery Threshold</h3>
-                <p class="text-[11px] text-slate-500">Auto-calculated during customer checkout in cart.html</p>
+                <label for="settingMaharashtraDeliveryFee" class="block text-xs font-bold text-slate-700 mb-1">
+                  Maharashtra Delivery Charge (₹) *
+                </label>
+                <div class="relative">
+                  <span class="absolute left-3 top-2.5 text-slate-400 font-bold text-xs">₹</span>
+                  <input type="number" id="settingMaharashtraDeliveryFee" value="49" min="0" step="1" required oninput="window.updateDeliveryChargePreview()" class="w-full pl-7 pr-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-900 focus:outline-none focus:border-emerald-500">
+                </div>
+                <span class="text-[10px] text-slate-400 mt-0.5 block">Applied automatically for Maharashtra state &amp; MH PIN codes.</span>
+              </div>
+
+              <div>
+                <label for="settingAllIndiaDeliveryFee" class="block text-xs font-bold text-slate-700 mb-1">
+                  Rest of All India Delivery Charge (₹) *
+                </label>
+                <div class="relative">
+                  <span class="absolute left-3 top-2.5 text-slate-400 font-bold text-xs">₹</span>
+                  <input type="number" id="settingAllIndiaDeliveryFee" value="49" min="0" step="1" required oninput="window.updateDeliveryChargePreview()" class="w-full pl-7 pr-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-900 focus:outline-none focus:border-emerald-500">
+                </div>
+                <span class="text-[10px] text-slate-400 mt-0.5 block">Applied for all Indian states outside Maharashtra.</span>
+              </div>
+
+              <div>
+                <label for="settingFreeThreshold" class="block text-xs font-bold text-slate-700 mb-1">
+                  Min Order for Free Delivery (₹) *
+                </label>
+                <div class="relative">
+                  <span class="absolute left-3 top-2.5 text-slate-400 font-bold text-xs">₹</span>
+                  <input type="number" id="settingFreeThreshold" value="499" min="0" step="1" required oninput="window.updateDeliveryChargePreview()" class="w-full pl-7 pr-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-900 focus:outline-none focus:border-emerald-500">
+                </div>
+                <span class="text-[10px] text-slate-400 mt-0.5 block">Orders at or above this value get FREE delivery (₹0 = always free).</span>
               </div>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Standard Delivery Fee (₹) *</label>
-                <div class="relative">
-                  <span class="absolute left-3 top-2.5 text-slate-400 font-bold text-xs">₹</span>
-                  <input type="number" id="settingDeliveryFee" value="49" min="0" required class="w-full pl-7 pr-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-900 focus:outline-none focus:border-emerald-500">
-                </div>
-                <span class="text-[10px] text-slate-400 mt-0.5 block">Applied when order total is below free delivery threshold.</span>
-              </div>
-
-              <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1">Free Delivery on Orders Above (₹) *</label>
-                <div class="relative">
-                  <span class="absolute left-3 top-2.5 text-slate-400 font-bold text-xs">₹</span>
-                  <input type="number" id="settingFreeThreshold" value="499" min="0" required class="w-full pl-7 pr-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-900 focus:outline-none focus:border-emerald-500">
-                </div>
-                <span class="text-[10px] text-slate-400 mt-0.5 block">Orders at or above this value get 100% Free Shipping.</span>
-              </div>
+            <!-- Live Delivery Charge Preview Strip -->
+            <div id="deliveryChargeLivePreview" class="bg-emerald-50/80 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-emerald-950">
+              <span class="flex items-center gap-1.5">
+                <i class="fa-solid fa-circle-check text-emerald-600"></i>
+                <span id="deliveryChargeLivePreviewText">Maharashtra: ₹49 • Rest of India: ₹49 • FREE Delivery on orders ≥ ₹499</span>
+              </span>
+              <span class="text-[10px] font-black uppercase tracking-wide px-2 py-0.5 rounded-full bg-white text-emerald-700 border border-emerald-200">Live Web &amp; App Sync</span>
             </div>
           </div>
 
@@ -9099,8 +9129,11 @@
       storeName: "Nutrolix",
       tagline: "Nutrition That Works",
       isOpen: true,
-      deliveryFee: 49.0,
-      freeDeliveryAbove: 499.0,
+      deliveryFee: 49,
+      maharashtraDeliveryFee: 49,
+      allIndiaDeliveryFee: 49,
+      freeDeliveryAbove: 499,
+      freeDeliveryThreshold: 499,
       announcement: "⚡ 100% Fresh Healthy Meals • Delivered Fast • Free Delivery on orders above ₹499",
       announcementActive: true,
       taxPercent: 5.0,
@@ -9295,14 +9328,34 @@
       const annActive = document.getElementById("settingAnnouncementActive");
       if (annActive) annActive.checked = window.storeSettings.announcementActive !== false;
 
-      const feeEl = document.getElementById("settingDeliveryFee");
-      if (feeEl) feeEl.value = window.storeSettings.deliveryFee !== undefined ? window.storeSettings.deliveryFee : 49;
+      const parseAdminAmount = (val, fallback) => {
+        if (val === undefined || val === null || val === "") return fallback;
+        const n = Number(val);
+        return (Number.isFinite(n) && n >= 0) ? Math.round(n * 100) / 100 : fallback;
+      };
+
+      const fallbackFee = parseAdminAmount(window.storeSettings.deliveryFee, 49);
+      const mhFeeVal = parseAdminAmount(window.storeSettings.maharashtraDeliveryFee, fallbackFee);
+      const allIndiaFeeVal = parseAdminAmount(window.storeSettings.allIndiaDeliveryFee, fallbackFee);
+      const freeVal = parseAdminAmount(
+        window.storeSettings.freeDeliveryThreshold !== undefined
+          ? window.storeSettings.freeDeliveryThreshold
+          : window.storeSettings.freeDeliveryAbove,
+        499
+      );
+
+      const mhFeeEl = document.getElementById("settingMaharashtraDeliveryFee");
+      if (mhFeeEl) mhFeeEl.value = mhFeeVal;
+
+      const allIndiaFeeEl = document.getElementById("settingAllIndiaDeliveryFee") || document.getElementById("settingDeliveryFee");
+      if (allIndiaFeeEl) allIndiaFeeEl.value = allIndiaFeeVal;
 
       const freeEl = document.getElementById("settingFreeThreshold") || document.getElementById("settingFreeDeliveryAbove");
-      const freeVal = window.storeSettings.freeDeliveryAbove !== undefined
-        ? window.storeSettings.freeDeliveryAbove
-        : (window.storeSettings.freeDeliveryThreshold !== undefined ? window.storeSettings.freeDeliveryThreshold : 499);
       if (freeEl) freeEl.value = freeVal;
+
+      if (typeof window.updateDeliveryChargePreview === "function") {
+        window.updateDeliveryChargePreview();
+      }
 
       const taxEl = document.getElementById("settingTaxPercent");
       if (taxEl) taxEl.value = window.storeSettings.taxPercent || 5.0;
@@ -9418,14 +9471,50 @@
       );
     };
 
+    window.updateDeliveryChargePreview = function() {
+      const parseNum = (id, fallback) => {
+        const el = document.getElementById(id);
+        if (!el || el.value === "") return fallback;
+        const n = Number(el.value);
+        return (Number.isFinite(n) && n >= 0) ? Math.round(n * 100) / 100 : fallback;
+      };
+      const mh = parseNum("settingMaharashtraDeliveryFee", 49);
+      const allIndia = parseNum("settingAllIndiaDeliveryFee", 49);
+      const freeMin = parseNum("settingFreeThreshold", 499);
+      const txtEl = document.getElementById("deliveryChargeLivePreviewText");
+      if (txtEl) {
+        const freeLabel = freeMin <= 0
+          ? "FREE Delivery on ALL orders"
+          : `FREE Delivery on orders ≥ ₹${freeMin}`;
+        txtEl.textContent = `Maharashtra: ₹${mh} • Rest of India: ₹${allIndia} • ${freeLabel}`;
+      }
+    };
+
     // Save All Store Settings (Point 5) - Works 100% on Click & syncs live to Firestore
     window.saveAllStoreSettings = async function(silent = false) {
+      const parseNonNeg = (rawVal, fallback) => {
+        if (rawVal === undefined || rawVal === null || String(rawVal).trim() === "") return fallback;
+        const n = Number(rawVal);
+        return (Number.isFinite(n) && n >= 0) ? Math.round(n * 100) / 100 : fallback;
+      };
+
       const name = document.getElementById("settingStoreName")?.value || "Nutrolix";
       const announcement = document.getElementById("settingAnnouncement")?.value || "";
       const announcementActive = document.getElementById("settingAnnouncementActive")?.checked !== false;
-      const deliveryFee = parseFloat(document.getElementById("settingDeliveryFee")?.value || "49");
-      const freeDeliveryAbove = parseFloat((document.getElementById("settingFreeThreshold") || document.getElementById("settingFreeDeliveryAbove"))?.value || "499");
-      const taxPercent = parseFloat(document.getElementById("settingTaxPercent")?.value || "5.0");
+      const maharashtraDeliveryFee = parseNonNeg(
+        document.getElementById("settingMaharashtraDeliveryFee")?.value,
+        parseNonNeg(window.storeSettings.maharashtraDeliveryFee, 49)
+      );
+      const allIndiaDeliveryFee = parseNonNeg(
+        (document.getElementById("settingAllIndiaDeliveryFee") || document.getElementById("settingDeliveryFee"))?.value,
+        parseNonNeg(window.storeSettings.allIndiaDeliveryFee ?? window.storeSettings.deliveryFee, 49)
+      );
+      const deliveryFee = allIndiaDeliveryFee;
+      const freeDeliveryAbove = parseNonNeg(
+        (document.getElementById("settingFreeThreshold") || document.getElementById("settingFreeDeliveryAbove"))?.value,
+        parseNonNeg(window.storeSettings.freeDeliveryThreshold ?? window.storeSettings.freeDeliveryAbove, 499)
+      );
+      const taxPercent = parseNonNeg(document.getElementById("settingTaxPercent")?.value, 5.0);
       const payuIsLive = document.getElementById("settingPayuLive")?.checked !== false;
       const codEl = document.getElementById("settingCodEnabled");
       const codEnabled = codEl ? Boolean(codEl.checked) : (window.storeSettings.codEnabled !== false);
@@ -9444,6 +9533,8 @@
         announcement,
         announcementActive,
         deliveryFee,
+        maharashtraDeliveryFee,
+        allIndiaDeliveryFee,
         freeDeliveryAbove,
         freeDeliveryThreshold: freeDeliveryAbove,
         taxPercent,
@@ -9454,6 +9545,9 @@
         cloudinaryApiKey: cApiKey,
         cloudinaryApiSecret: cApiSecret
       };
+      if (typeof window.updateDeliveryChargePreview === "function") {
+        window.updateDeliveryChargePreview();
+      }
 
       try {
         localStorage.setItem("nutrolix_store_settings", JSON.stringify(window.storeSettings));
