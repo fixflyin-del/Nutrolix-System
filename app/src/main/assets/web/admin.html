@@ -880,27 +880,46 @@
 
           <!-- Section 4: Payment Modes (COD Live Control) & PayU Gateway -->
           <div class="bg-white border border-slate-200 rounded-3xl p-5 shadow-sm space-y-4">
-            <!-- Cash on Delivery (COD) 100% Live ON/OFF Control -->
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
-              <div class="flex items-start space-x-3">
-                <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black text-sm shrink-0">
-                  <i class="fa-solid fa-money-bill-wave"></i>
-                </div>
-                <div>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h4 class="font-black text-xs sm:text-sm text-slate-900">Cash on Delivery (COD) Payment Mode</h4>
-                    <span id="settingCodStatusBadge" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">COD ON • Live at Checkout</span>
+            <!-- Cash on Delivery (COD) 100% Live ON/OFF & COD Charge (%) Control -->
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start space-x-3">
+                  <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-black text-sm shrink-0">
+                    <i class="fa-solid fa-money-bill-wave"></i>
                   </div>
-                  <p class="text-[11px] text-slate-500 mt-0.5">Turn COD ON or OFF live for all customers on Web &amp; App checkout. When OFF, only Online Payment (UPI/Card) is shown.</p>
+                  <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h4 class="font-black text-xs sm:text-sm text-slate-900">Cash on Delivery (COD) Payment Mode</h4>
+                      <span id="settingCodStatusBadge" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">COD ON • Live at Checkout</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Turn COD ON/OFF and customize the live COD handling charge (%) for Customer Website &amp; Android App.</p>
+                  </div>
                 </div>
+                <label class="inline-flex items-center space-x-2.5 cursor-pointer select-none shrink-0 self-end sm:self-center">
+                  <span class="text-xs font-extrabold text-slate-700">Allow COD</span>
+                  <span class="relative inline-flex items-center">
+                    <input type="checkbox" id="settingCodEnabled" checked onchange="window.toggleCodPaymentMode(this.checked)" class="sr-only peer">
+                    <span class="w-11 h-6 bg-rose-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-400 rounded-full peer peer-checked:bg-emerald-600 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:shadow after:transition-all peer-checked:after:translate-x-5"></span>
+                  </span>
+                </label>
               </div>
-              <label class="inline-flex items-center space-x-2.5 cursor-pointer select-none shrink-0 self-end sm:self-center">
-                <span class="text-xs font-extrabold text-slate-700">Allow COD</span>
-                <span class="relative inline-flex items-center">
-                  <input type="checkbox" id="settingCodEnabled" checked onchange="window.toggleCodPaymentMode(this.checked)" class="sr-only peer">
-                  <span class="w-11 h-6 bg-rose-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-400 rounded-full peer peer-checked:bg-emerald-600 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:shadow after:transition-all peer-checked:after:translate-x-5"></span>
-                </span>
-              </label>
+
+              <div class="pt-3 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div class="flex-1 max-w-xs">
+                  <label for="settingCodChargePercent" class="block text-xs font-bold text-slate-700 mb-1">
+                    COD Charge (%) *
+                  </label>
+                  <div class="relative">
+                    <input type="number" id="settingCodChargePercent" value="5" min="0" max="50" step="0.5" required oninput="window.updateCodChargePreview()" class="w-full pl-3 pr-8 py-2 text-xs rounded-xl border border-slate-300 bg-white font-black text-slate-900 focus:outline-none focus:border-emerald-500">
+                    <span class="absolute right-3 top-2 text-slate-400 font-black text-xs">%</span>
+                  </div>
+                  <span id="codChargeLivePreviewText" class="text-[10px] font-bold text-amber-800 mt-1 block">Extra 5% COD Charge applied on Cash on Delivery (set 0 for Free COD).</span>
+                </div>
+                <button type="button" onclick="window.saveAllStoreSettings()" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black shadow-sm transition active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer shrink-0">
+                  <i class="fa-solid fa-cloud-arrow-up"></i>
+                  <span>Save COD Charge</span>
+                </button>
+              </div>
             </div>
 
             <div class="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -6269,7 +6288,7 @@
           </div>
           ${invCodCost > 0 ? `
             <div class="flex justify-between text-amber-700 font-bold">
-              <span>COD Cost (2%):</span>
+              <span>COD Cost${Number(order.codCostPercent || 0) > 0 ? ` (${order.codCostPercent}%)` : ''}:</span>
               <span>+₹${invCodCost}</span>
             </div>
           ` : ''}
@@ -9140,6 +9159,7 @@
       payuEnabled: true,
       payuIsLive: true,
       codEnabled: true,
+      codChargePercent: 5,
       payuMerchantKey: "bbLKDj",
       payuMerchantSalt: "hXZhMuxn8Sq4VHKHxVubFVDQqZRgX8zZ"
     };
@@ -9366,9 +9386,17 @@
       const codEnabled = window.storeSettings.codEnabled !== false;
       const codToggle = document.getElementById("settingCodEnabled");
       if (codToggle) codToggle.checked = codEnabled;
+      const codChargeVal = Math.min(50, parseAdminAmount(window.storeSettings.codChargePercent, 5));
+      const codChargeEl = document.getElementById("settingCodChargePercent");
+      if (codChargeEl) codChargeEl.value = codChargeVal;
+      if (typeof window.updateCodChargePreview === "function") {
+        window.updateCodChargePreview();
+      }
       const codBadge = document.getElementById("settingCodStatusBadge");
       if (codBadge) {
-        codBadge.textContent = codEnabled ? "COD ON • Live at Checkout" : "COD OFF • Online Payment Only";
+        codBadge.textContent = codEnabled
+          ? `COD ON (${codChargeVal > 0 ? codChargeVal + "% Charge" : "Free COD"}) • Live`
+          : "COD OFF • Online Payment Only";
         codBadge.className = codEnabled
           ? "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200"
           : "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200";
@@ -9490,6 +9518,25 @@
       }
     };
 
+    window.updateCodChargePreview = function() {
+      const el = document.getElementById("settingCodChargePercent");
+      const raw = el ? el.value : "";
+      const n = raw === "" ? 5 : Number(raw);
+      const pct = (Number.isFinite(n) && n >= 0) ? Math.min(50, Math.round(n * 100) / 100) : 5;
+      const txtEl = document.getElementById("codChargeLivePreviewText");
+      if (txtEl) {
+        txtEl.textContent = pct > 0
+          ? `Extra ${pct}% COD Charge applied on Cash on Delivery (set 0 for Free COD).`
+          : "0% COD Charge — Cash on Delivery is completely FREE (no extra fee).";
+      }
+      const codToggle = document.getElementById("settingCodEnabled");
+      const codEnabled = codToggle ? Boolean(codToggle.checked) : (window.storeSettings.codEnabled !== false);
+      const codBadge = document.getElementById("settingCodStatusBadge");
+      if (codBadge && codEnabled) {
+        codBadge.textContent = `COD ON (${pct > 0 ? pct + "% Charge" : "Free COD"}) • Live`;
+      }
+    };
+
     // Save All Store Settings (Point 5) - Works 100% on Click & syncs live to Firestore
     window.saveAllStoreSettings = async function(silent = false) {
       const parseNonNeg = (rawVal, fallback) => {
@@ -9518,6 +9565,13 @@
       const payuIsLive = document.getElementById("settingPayuLive")?.checked !== false;
       const codEl = document.getElementById("settingCodEnabled");
       const codEnabled = codEl ? Boolean(codEl.checked) : (window.storeSettings.codEnabled !== false);
+      const codChargePercent = Math.min(
+        50,
+        parseNonNeg(
+          document.getElementById("settingCodChargePercent")?.value,
+          parseNonNeg(window.storeSettings.codChargePercent, 5)
+        )
+      );
 
       const cName = (document.getElementById("settingCloudinaryName")?.value || "").trim();
       const cPreset = (document.getElementById("settingCloudinaryPreset")?.value || "").trim();
@@ -9540,6 +9594,7 @@
         taxPercent,
         payuIsLive,
         codEnabled,
+        codChargePercent,
         cloudinaryCloudName: cName || window.storeSettings.cloudinaryCloudName || "muy6zdcd",
         cloudinaryPreset: cPreset || window.storeSettings.cloudinaryPreset || "ml_default",
         cloudinaryApiKey: cApiKey,
@@ -9547,6 +9602,9 @@
       };
       if (typeof window.updateDeliveryChargePreview === "function") {
         window.updateDeliveryChargePreview();
+      }
+      if (typeof window.updateCodChargePreview === "function") {
+        window.updateCodChargePreview();
       }
 
       try {

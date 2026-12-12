@@ -557,9 +557,9 @@
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-1.5">
                       <span class="block text-slate-700 font-bold text-xs leading-tight truncate">Cash on Delivery</span>
-                      <span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-black uppercase tracking-wide">+2% COD Cost</span>
+                      <span id="codChargeOptionBadge" class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-black uppercase tracking-wide">+5% COD Cost</span>
                     </div>
-                    <span class="block text-[10px] text-slate-500 font-medium truncate">Pay on delivery • Extra 2% COD Cost applies</span>
+                    <span id="codChargeOptionSubtitle" class="block text-[10px] text-slate-500 font-medium truncate">Pay on delivery • Extra 5% COD Cost applies</span>
                   </div>
                 </div>
                 <span id="codPayRadioDot" class="w-4 h-4 rounded-full border-2 border-slate-300 bg-white text-white flex items-center justify-center shrink-0 text-[9px] transition">
@@ -619,8 +619,8 @@
             </div>
             <div id="codCostSummaryRow" class="hidden flex justify-between text-amber-700">
               <span class="flex items-center space-x-1">
-                <span>COD Cost (2%)</span>
-                <i class="fa-solid fa-circle-info text-[11px] text-amber-500" title="Extra 2% Cash on Delivery handling charge. Pay Online for ₹0 extra fee."></i>
+                <span id="summaryCodCostLabel">COD Cost (5%)</span>
+                <i id="summaryCodCostInfo" class="fa-solid fa-circle-info text-[11px] text-amber-500" title="Extra 5% Cash on Delivery handling charge. Pay Online for ₹0 extra fee."></i>
               </span>
               <span id="summaryCodCost" class="font-bold">+₹0</span>
             </div>
@@ -901,11 +901,18 @@
           hintEl.className = 'text-[10px] font-bold text-emerald-700 bg-emerald-50/80 border border-emerald-100 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
           hintEl.innerHTML = '<i class="fa-solid fa-bolt text-emerald-600"></i><span>Fastest checkout — ₹0 extra charge via UPI, GPay, PhonePe, or Card.</span>';
         } else {
+          const liveSettings = getStoreSettings();
+          const codPct = liveSettings.codChargePercent;
           const previewCodCost = Number(window.__latestCodCost || 0);
-          hintEl.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
-          hintEl.innerHTML = previewCodCost > 0
-            ? `<i class="fa-solid fa-circle-info text-amber-600"></i><span>2% COD Cost (+₹${previewCodCost}) applies on Cash on Delivery. Pay Online via UPI to save ₹${previewCodCost}!</span>`
-            : '<i class="fa-solid fa-circle-info text-amber-600"></i><span>Extra 2% COD Cost applies on Cash on Delivery. Pay Online via UPI for ₹0 extra fee!</span>';
+          if (codPct > 0) {
+            hintEl.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
+            hintEl.innerHTML = previewCodCost > 0
+              ? `<i class="fa-solid fa-circle-info text-amber-600"></i><span>${codPct}% COD Cost (+₹${previewCodCost}) applies on Cash on Delivery. Pay Online via UPI to save ₹${previewCodCost}!</span>`
+              : `<i class="fa-solid fa-circle-info text-amber-600"></i><span>Extra ${codPct}% COD Cost applies on Cash on Delivery. Pay Online via UPI for ₹0 extra fee!</span>`;
+          } else {
+            hintEl.className = 'text-[10px] font-bold text-emerald-700 bg-emerald-50/80 border border-emerald-100 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
+            hintEl.innerHTML = '<i class="fa-solid fa-circle-check text-emerald-600"></i><span>Cash on Delivery selected — ₹0 extra COD charge.</span>';
+          }
         }
       }
       if (placeBtn && !placeBtn.disabled) {
@@ -920,11 +927,27 @@
     window.applyLivePaymentMethodSettings = function() {
       const settings = getStoreSettings();
       const codAllowed = settings.codEnabled !== false;
+      const codPct = settings.codChargePercent;
       const codWrap = document.getElementById('codPaymentOptionWrap');
       const codRadio = document.getElementById('codPayRadioInput') || document.querySelector('input[name="paymentMethod"][value="Cash on Delivery"]');
       const onlineRadio = document.getElementById('onlinePayRadioInput') || document.querySelector('input[name="paymentMethod"][value="PayU Online Payment"]');
       const codNotice = document.getElementById('codDisabledNotice');
+      const codOptionBadge = document.getElementById('codChargeOptionBadge');
+      const codOptionSub = document.getElementById('codChargeOptionSubtitle');
 
+      if (codOptionBadge) {
+        if (codPct > 0) {
+          codOptionBadge.textContent = `+${codPct}% COD Cost`;
+          codOptionBadge.classList.remove('hidden');
+        } else {
+          codOptionBadge.classList.add('hidden');
+        }
+      }
+      if (codOptionSub) {
+        codOptionSub.textContent = codPct > 0
+          ? `Pay on delivery • Extra ${codPct}% COD Cost applies`
+          : 'Pay cash or UPI on delivery • ₹0 extra COD fee';
+      }
       if (codWrap) codWrap.classList.toggle('hidden', !codAllowed);
       if (codNotice) codNotice.classList.toggle('hidden', codAllowed);
       if (codRadio) {
@@ -996,12 +1019,17 @@
         const legacyFee = parseNonNegativeSetting(s.deliveryFee, 49);
         const maharashtraDeliveryFee = parseNonNegativeSetting(s.maharashtraDeliveryFee, legacyFee);
         const allIndiaDeliveryFee = parseNonNegativeSetting(s.allIndiaDeliveryFee, legacyFee);
+        const codChargePercent = Math.min(50, parseNonNegativeSetting(
+          s.codChargePercent !== undefined ? s.codChargePercent : (s.codFeePercent !== undefined ? s.codFeePercent : s.codCostPercent),
+          5
+        ));
         return {
           deliveryFee: allIndiaDeliveryFee,
           maharashtraDeliveryFee,
           allIndiaDeliveryFee,
           freeDeliveryThreshold: freeThreshold,
           codEnabled: s.codEnabled !== false,
+          codChargePercent,
           announcement: s.announcement || '🔥 Flat 10% OFF on all functional foods! Code: NUTRO10 • Free Delivery Above ₹499',
           announcementActive: s.announcementActive !== false
         };
@@ -1011,7 +1039,8 @@
           maharashtraDeliveryFee: 49,
           allIndiaDeliveryFee: 49,
           freeDeliveryThreshold: 499,
-          codEnabled: true
+          codEnabled: true,
+          codChargePercent: 5
         };
       }
     }
@@ -1731,11 +1760,16 @@
       const basePayable = Math.max(0, subtotal - bd.totalDiscount + shipping);
       const selectedPm = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'PayU Online Payment';
       const isCodSelected = (selectedPm.toLowerCase().includes('cod') || selectedPm.toLowerCase().includes('cash')) && !selectedPm.toLowerCase().includes('payu') && !selectedPm.toLowerCase().includes('online');
-      const codCost = (isCodSelected && basePayable > 0) ? Math.round(basePayable * 0.02) : 0;
+      const codPct = Math.min(50, parseNonNegativeSetting(settings.codChargePercent, 5));
+      const codCost = (isCodSelected && basePayable > 0 && codPct > 0) ? Math.round(basePayable * (codPct / 100)) : 0;
       window.__latestCodCost = codCost;
 
       const codRow = document.getElementById('codCostSummaryRow');
       const codValEl = document.getElementById('summaryCodCost');
+      const codLabelEl = document.getElementById('summaryCodCostLabel');
+      const codInfoEl = document.getElementById('summaryCodCostInfo');
+      if (codLabelEl) codLabelEl.innerText = `COD Cost (${codPct}%)`;
+      if (codInfoEl) codInfoEl.title = `Extra ${codPct}% Cash on Delivery handling charge. Pay Online for ₹0 extra fee.`;
       if (codRow) {
         if (isCodSelected && codCost > 0) {
           codRow.classList.remove('hidden');
@@ -1746,10 +1780,15 @@
       }
       const hintEl = document.getElementById('paymentMethodHint');
       if (hintEl && isCodSelected) {
-        hintEl.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
-        hintEl.innerHTML = codCost > 0
-          ? `<i class="fa-solid fa-circle-info text-amber-600"></i><span>2% COD Cost (+₹${codCost}) applies on Cash on Delivery. Pay Online via UPI to save ₹${codCost}!</span>`
-          : '<i class="fa-solid fa-circle-info text-amber-600"></i><span>Extra 2% COD Cost applies on Cash on Delivery. Pay Online via UPI for ₹0 extra fee!</span>';
+        if (codPct > 0) {
+          hintEl.className = 'text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
+          hintEl.innerHTML = codCost > 0
+            ? `<i class="fa-solid fa-circle-info text-amber-600"></i><span>${codPct}% COD Cost (+₹${codCost}) applies on Cash on Delivery. Pay Online via UPI to save ₹${codCost}!</span>`
+            : `<i class="fa-solid fa-circle-info text-amber-600"></i><span>Extra ${codPct}% COD Cost applies on Cash on Delivery. Pay Online via UPI for ₹0 extra fee!</span>`;
+        } else {
+          hintEl.className = 'text-[10px] font-bold text-emerald-700 bg-emerald-50/80 border border-emerald-100 rounded-lg px-2.5 py-1.5 flex items-center space-x-1.5';
+          hintEl.innerHTML = '<i class="fa-solid fa-circle-check text-emerald-600"></i><span>Cash on Delivery selected — ₹0 extra COD charge.</span>';
+        }
       }
 
       const grandTotal = Math.max(0, basePayable + codCost);
@@ -3416,7 +3455,8 @@
       const shipping = orderShipInfo.shipping;
       const basePayable = Math.max(0, subtotal - couponDiscount + shipping);
       const isCodOrder = (paymentMethod.toLowerCase().includes('cod') || paymentMethod.toLowerCase().includes('cash')) && !paymentMethod.toLowerCase().includes('payu') && !paymentMethod.toLowerCase().includes('online');
-      const codCost = (isCodOrder && basePayable > 0) ? Math.round(basePayable * 0.02) : 0;
+      const appliedCodPct = isCodOrder ? Math.min(50, parseNonNegativeSetting(settings.codChargePercent, 5)) : 0;
+      const codCost = (isCodOrder && basePayable > 0 && appliedCodPct > 0) ? Math.round(basePayable * (appliedCodPct / 100)) : 0;
       const grandTotal = Math.max(0, basePayable + codCost);
 
       const idemInfo = getOrCreateCheckoutIdempotencyKey();
@@ -3482,7 +3522,7 @@
         shipping,
         shippingZone: orderShipInfo.shippingZone,
         codCost,
-        codCostPercent: isCodOrder ? 2 : 0,
+        codCostPercent: appliedCodPct,
         grandTotal,
         total: grandTotal,
         status: 'Order Placed',

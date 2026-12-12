@@ -546,6 +546,7 @@ function normalizeStoreSettingsPayload(raw, prev = {}) {
     payuEnabled: true,
     payuIsLive: true,
     codEnabled: true,
+    codChargePercent: 5,
     cloudinaryCloudName: 'muy6zdcd',
     cloudinaryPreset: 'ml_default',
     cloudinaryApiKey: '',
@@ -586,9 +587,21 @@ function normalizeStoreSettingsPayload(raw, prev = {}) {
   const resolvedCod = safeRaw.codEnabled !== undefined
     ? Boolean(safeRaw.codEnabled)
     : (merged.codEnabled !== false);
+  const rawCodPctCandidate = safeRaw.codChargePercent !== undefined
+    ? safeRaw.codChargePercent
+    : (safeRaw.codFeePercent !== undefined
+      ? safeRaw.codFeePercent
+      : (safeRaw.codCostPercent !== undefined
+        ? safeRaw.codCostPercent
+        : (safePrev.codChargePercent !== undefined
+          ? safePrev.codChargePercent
+          : (safePrev.codFeePercent !== undefined ? safePrev.codFeePercent : safePrev.codCostPercent))));
+  const resolvedCodChargePercent = Math.min(50, parseNonNegativeAmount(rawCodPctCandidate, 5));
+
   merged.isOpen = resolvedOpen;
   merged.storeOpen = resolvedOpen;
   merged.codEnabled = resolvedCod;
+  merged.codChargePercent = resolvedCodChargePercent;
   merged.freeDeliveryAbove = resolvedFree;
   merged.freeDeliveryThreshold = resolvedFree;
   merged.maharashtraDeliveryFee = resolvedMhFee;
@@ -1685,8 +1698,11 @@ async function validateAndCalculateOrderPricing({
   const basePayable = Math.max(0, Math.round((subtotal - totalDiscount + shipping) * 100) / 100);
   const pmLower = String(paymentMethod || '').trim().toLowerCase();
   const isCodPayment = Boolean(pmLower) && (pmLower.includes('cod') || pmLower.includes('cash')) && !pmLower.includes('payu') && !pmLower.includes('online');
-  const codCostPercent = isCodPayment ? 2 : 0;
-  const codCost = (isCodPayment && basePayable > 0) ? Math.round(basePayable * 0.02) : 0;
+  const configuredCodPct = Math.min(50, parseNonNegativeAmount(settings.codChargePercent, 5));
+  const codCostPercent = isCodPayment ? configuredCodPct : 0;
+  const codCost = (isCodPayment && basePayable > 0 && codCostPercent > 0)
+    ? Math.round(basePayable * (codCostPercent / 100))
+    : 0;
   const grandTotal = Math.max(0, Math.round((basePayable + codCost) * 100) / 100);
 
   return {
@@ -4665,6 +4681,7 @@ const server = http.createServer(async (req, res) => {
           discount: Number(found.discount || 0),
           shipping: Number(found.shipping || 0),
           codCost: Number(found.codCost || 0),
+          codCostPercent: Number(found.codCostPercent || 0),
           grandTotal: Number(found.grandTotal || found.total || 0),
           items: safeItems,
           customer: {
