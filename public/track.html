@@ -683,6 +683,12 @@
         lookupTracking(val);
       });
 
+      function isPlaceholderTrackingToken(val) {
+        const s = String(val || '').trim().toLowerCase();
+        if (!s) return true;
+        return /^[*?._-]+$/.test(s) || /^\{+.*?\}+$/.test(s) || s === 'null' || s === 'undefined' || s === 'tracking_slug' || s === 'order_id';
+      }
+
       // Auto-load live real-time tracking immediately from /track/<tracking_slug>, /track/<ORDER_ID_OR_AWB>, or ?slug= / ?token= / ?id= / ?orderId= / ?awb=
       const params = new URLSearchParams(window.location.search);
       let initialQuery = params.get('slug') || params.get('token') || params.get('id') || params.get('orderId') || params.get('awb') || '';
@@ -693,6 +699,25 @@
         }
       }
       initialQuery = normalizeClientTrackingInput(initialQuery);
+      if (initialQuery && isPlaceholderTrackingToken(initialQuery)) {
+        // Legacy WhatsApp link with '*' placeholder: clean URL bar & auto-load customer's latest order if available on device
+        try {
+          if (window.location.protocol.startsWith('http') && window.location.hostname !== 'appassets.androidplatform.net') {
+            window.history.replaceState({}, '', '/track');
+          }
+        } catch (_) {}
+        initialQuery = '';
+        try {
+          const cachedOrders = JSON.parse(localStorage.getItem('nutrolix_orders') || '[]');
+          if (Array.isArray(cachedOrders) && cachedOrders.length > 0) {
+            const latest = cachedOrders[0];
+            const candidate = (latest && (latest.trackingSlug || latest.orderId || latest.id)) || '';
+            if (candidate && !isPlaceholderTrackingToken(candidate)) {
+              initialQuery = String(candidate).trim();
+            }
+          }
+        } catch (_) {}
+      }
       if (initialQuery) {
         // Keep manual search input clean when opened via a verified signed WhatsApp tracking_slug
         if (!/^ntx1-/i.test(initialQuery)) {
