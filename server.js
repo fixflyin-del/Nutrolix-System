@@ -14,9 +14,78 @@ const zipyPostAdapter = require('./lib/zipypost-adapter');
 const liveShipmentSync = require('./lib/live-shipment-sync');
 const trackingSlugUtil = require('./lib/tracking-slug');
 const businessOpportunities = require('./lib/business-opportunities');
+const payuReconcile = require('./lib/payu-reconcile');
 
 const PORT = 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const PAYU_CONFIRM_INFLIGHT = new Map();
+
+function sanitizePayuSnapshotItems(items) {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, 50).map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    const copy = { ...item };
+    // Strip large inline base64 data URIs so Firestore 1MB doc limit can never reject an order or pending snapshot
+    for (const key of ['image', 'img', 'thumbnail', 'photo']) {
+      if (typeof copy[key] === 'string' && copy[key].startsWith('data:') && copy[key].length > 1024) {
+        copy[key] = '';
+      }
+    }
+    if (Array.isArray(copy.images)) {
+      copy.images = copy.images
+        .filter((u) => typeof u === 'string' && !(u.startsWith('data:') && u.length > 1024))
+        .slice(0, 5);
+    }
+    return copy;
+  });
+}
+
+// Server-side customer OTP verification guard for checkout (prevents unverified bypass while preserving existing verified returning customers)
+async function verifyCustomerCheckoutAuth(req, payload, cleanPhone) {
+  const safePhone = payuReconcile.clean10IndianPhone(cleanPhone);
+  if (!safePhone) {
+    return { verified: false, reason: 'INVALID_PHONE' };
+  }
+  // 0. Allow authenticated Admin actions
+  const headerAdminToken = req.headers['x-nutrolix-admin-token'] || '';
+  if (headerAdminToken && nutrolixCore.verifyAdminSessionToken(headerAdminToken)) {
+    return { verified: true, method: 'admin_session', phone: safePhone };
+  }
+  // 1. Check server-issued HMAC WhatsApp OTP session token
+  const headerCustomerToken = req.headers['x-nutrolix-customer-token'] || '';
+  const bodyCustomerToken = (payload && typeof payload === 'object') ? (payload.customerSessionToken || '') : '';
+  const tokenCheck = payuReconcile.verifyCustomerOtpSessionToken(headerCustomerToken || bodyCustomerToken, safePhone);
+  if (tokenCheck && tokenCheck.phone === safePhone) {
+    return { verified: true, method: 'otp_session_token', phone: safePhone, uid: tokenCheck.uid };
+  }
+  // 2. Check Firebase ID token (if signed in via Firebase Custom Token / Phone Auth)
+  const authHeader = req.headers['authorization'] || '';
+  if (authHeader) {
+    try {
+      const decoded = await nutrolixCore.verifyFirebaseIdToken(authHeader, __dirname);
+      if (decoded && decoded.uid) {
+        const fbPhone = payuReconcile.clean10IndianPhone(
+          decoded.phoneNumber || (String(decoded.uid).startsWith('phone_') ? String(decoded.uid).slice(6) : '')
+        );
+        if (fbPhone && fbPhone === safePhone) {
+          return { verified: true, method: 'firebase_id_token', phone: safePhone, uid: decoded.uid };
+        }
+      }
+    } catch (_) {}
+  }
+  // 3. Backward compatibility for genuine returning customers who completed WhatsApp OTP earlier (verified in Firestore)
+  try {
+    const canonicalUid = nutrolixCore.canonicalCustomerUid(safePhone);
+    if (canonicalUid) {
+      const userDoc = await nutrolixCore.firestoreGetFirstAvailable(`users/${canonicalUid}`);
+      if (userDoc && (userDoc.phoneVerified === true || userDoc.verified === true || Boolean(userDoc.otpVerifiedAt))) {
+        return { verified: true, method: 'firestore_verified_profile', phone: safePhone, uid: canonicalUid };
+      }
+    }
+  } catch (_) {}
+
+  return { verified: false, reason: 'OTP_VERIFICATION_REQUIRED' };
+}
 
 // Persist order -> unique trackingSlug mapping in Firestore (1-doc O(1) lookup, zero scans)
 async function persistOrderTrackingSlugMapping(order) {
@@ -3278,7 +3347,7 @@ const server = http.createServer(async (req, res) => {
   // CORS Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Nutrolix-Admin-Token, x-gemini-api-key');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Nutrolix-Admin-Token, X-Nutrolix-Customer-Token, x-gemini-api-key');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -4844,6 +4913,17 @@ const server = http.createServer(async (req, res) => {
 
         try {
           const order = validation.normalizedOrder;
+          // Enforce WhatsApp OTP verification on server so unverified numbers cannot bypass login/OTP
+          const codAuthCheck = await verifyCustomerCheckoutAuth(req, rawPayload, order.customerPhone || order.verifiedPhone);
+          if (!codAuthCheck.verified) {
+            res.writeHead(401, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+            res.end(JSON.stringify({
+              success: false,
+              code: 'OTP_VERIFICATION_REQUIRED',
+              error: 'Please verify your WhatsApp mobile number with OTP before placing an order.'
+            }));
+            return;
+          }
           // Block checkout if any item in the cart has been marked Out of Stock by Admin
           const oosItems = await findOutOfStockItemsInCart(order.items);
           if (oosItems.length > 0) {
@@ -5908,13 +5988,417 @@ const server = http.createServer(async (req, res) => {
   }
 
   // -------------------------------------------------------------
-  // PAYU LIVE PAYMENT GATEWAY INTEGRATION
+  // PAYU LIVE PAYMENT GATEWAY INTEGRATION (WITH S2S VERIFICATION & AUTO-RECOVERY)
   // -------------------------------------------------------------
   const PAYU_KEY = process.env.PAYU_MERCHANT_KEY || 'bbLKDj';
   const PAYU_SALT = process.env.PAYU_MERCHANT_SALT || 'hXZhMuxn8Sq4VHKHxVubFVDQqZRgX8zZ';
   const PAYU_PAYMENT_URL = 'https://secure.payu.in/_payment';
 
-  // Endpoint 1: Initiate PayU Live Payment
+  const patchFirestoreWithRetry = async (docPath, patchObj, attempts = 3) => {
+    let lastRes = null;
+    for (let i = 0; i < attempts; i++) {
+      lastRes = await nutrolixCore.firestorePatchBothDbs(docPath, patchObj);
+      if (lastRes && lastRes.anySuccess) return lastRes;
+      if (i < attempts - 1) await new Promise(r => setTimeout(r, 220 * (i + 1)));
+    }
+    return lastRes;
+  };
+
+  // Unified, idempotent PayU order confirmation engine used by:
+  // 1) POST/GET /api/payu/response (browser redirect & S2S callback)
+  // 2) POST /api/payu/webhook (PayU server-to-server webhook)
+  // 3) POST /api/payu/initiate (pre-payment duplicate charge prevention)
+  // 4) POST /api/payu/verify-pending (customer return auto-recovery)
+  // 5) POST /api/admin/reconcile-payu (Admin 1-click & background reconciliation)
+  const confirmPaidPayuOrder = async (args) => {
+    const lockKey = String((args && args.safeOrderId) || (args && args.safeTxnid) || '').trim();
+    if (lockKey && PAYU_CONFIRM_INFLIGHT.has(lockKey)) {
+      return PAYU_CONFIRM_INFLIGHT.get(lockKey);
+    }
+    const runConfirm = (async ({
+      safeOrderId,
+      safeTxnid,
+      mihpayid = '',
+      paidAmount = 0,
+      targetOrder = null,
+      txnDoc = null,
+      isCodSettlementTxn = false,
+      fallbackPhone = '',
+      fallbackEmail = '',
+      fallbackName = '',
+      verificationSource = 'payu_callback',
+      waTimeoutMs = 7500
+    }) => {
+      const ordersFile = path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json');
+      let orders = safeReadJson(ordersFile, []);
+      if (!Array.isArray(orders)) orders = [];
+
+      const existingRemoteOrder = safeOrderId
+        ? await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`).catch(() => null)
+        : null;
+
+    if (isCodSettlementTxn) {
+      const baseOrd = existingRemoteOrder || targetOrder || orders.find(o => o.orderId === safeOrderId || o.id === safeOrderId) || {};
+      const alreadyCodPaid = Boolean(baseOrd && baseOrd.codPaidOnline === true && String(baseOrd.txnid || '') === safeTxnid);
+      const paidNowIso = (baseOrd && baseOrd.codPaidAt) || new Date().toISOString();
+      const settledOrder = {
+        ...baseOrd,
+        id: safeOrderId,
+        orderId: safeOrderId,
+        txnid: safeTxnid,
+        payuPaymentId: mihpayid || baseOrd.payuPaymentId || '',
+        paymentStatus: 'PAID via PayU India (COD Online)',
+        codPaidOnline: true,
+        codPaidAt: paidNowIso,
+        status: baseOrd.status || 'Delivered',
+        statusUpdatedAt: paidNowIso
+      };
+      delete settledOrder._docId;
+      delete settledOrder._docName;
+
+      const existingIdx = orders.findIndex(o => o.orderId === safeOrderId || o.id === safeOrderId);
+      if (existingIdx >= 0) orders[existingIdx] = settledOrder;
+      else orders.unshift(settledOrder);
+      safeWriteJson(ordersFile, orders);
+      invalidateOrdersCaches();
+
+      if (!alreadyCodPaid) {
+        await Promise.all([
+          patchFirestoreWithRetry(`orders/${safeOrderId}`, {
+            txnid: safeTxnid,
+            payuPaymentId: settledOrder.payuPaymentId,
+            paymentStatus: 'PAID via PayU India (COD Online)',
+            codPaidOnline: true,
+            codPaidAt: paidNowIso,
+            statusUpdatedAt: paidNowIso
+          }),
+          publishLatestOrdersFeed(orders).catch(() => null),
+          patchFirestoreWithRetry(`payuTransactions/${safeTxnid}`, {
+            paymentStatus: 'PAID via PayU India (COD Online)',
+            payuPaymentId: settledOrder.payuPaymentId,
+            verificationSource,
+            updatedAt: paidNowIso
+          })
+        ]);
+      }
+      return { ok: true, alreadyConfirmed: alreadyCodPaid, isCodSettlement: true, orderId: safeOrderId, order: settledOrder };
+    }
+
+    // Check if this orderId is ALREADY confirmed & paid in orders/
+    const existingPaySt = String((existingRemoteOrder && existingRemoteOrder.paymentStatus) || '').toUpperCase();
+    const existingAlreadyPaid = Boolean(
+      existingRemoteOrder &&
+      existingPaySt.includes('PAID') &&
+      !existingPaySt.includes('PENDING') &&
+      !existingPaySt.includes('FAIL')
+    );
+
+    if (existingAlreadyPaid) {
+      const existingTxnid = String(existingRemoteOrder.txnid || '').trim();
+      const isDifferentTxnid = Boolean(existingTxnid && safeTxnid && existingTxnid !== safeTxnid);
+      if (isDifferentTxnid) {
+        // Customer somehow paid twice on two different txnids for the same orderId — record duplicate payment alert for Admin refund!
+        const dupNowIso = new Date().toISOString();
+        const prevDups = Array.isArray(existingRemoteOrder.duplicatePayuPayments) ? existingRemoteOrder.duplicatePayuPayments : [];
+        if (!prevDups.some(d => d && d.txnid === safeTxnid)) {
+          const nextDups = [...prevDups, {
+            txnid: safeTxnid,
+            mihpayid: mihpayid || '',
+            amount: Number(paidAmount || 0),
+            detectedAt: dupNowIso,
+            verificationSource
+          }];
+          await Promise.all([
+            patchFirestoreWithRetry(`orders/${safeOrderId}`, {
+              duplicatePayuPayments: nextDups,
+              hasDuplicatePaymentAlert: true
+            }),
+            patchFirestoreWithRetry(`payuTransactions/${safeTxnid}`, {
+              paymentStatus: 'DUPLICATE_PAID_NEEDS_REFUND',
+              payuPaymentId: mihpayid || '',
+              linkedOrderId: safeOrderId,
+              verificationSource,
+              updatedAt: dupNowIso
+            }),
+            nutrolixCore.firestoreDeleteBothDbs(`payuPendingOrders/${safeOrderId}`).catch(() => null)
+          ]);
+        }
+        return { ok: true, alreadyConfirmed: true, duplicatePaymentDetected: true, orderId: safeOrderId, order: existingRemoteOrder };
+      }
+      // Same txnid confirmed already — idempotent return
+      await Promise.all([
+        patchFirestoreWithRetry(`payuTransactions/${safeTxnid}`, {
+          paymentStatus: 'PAID via PayU India',
+          payuPaymentId: mihpayid || existingRemoteOrder.payuPaymentId || '',
+          verificationSource,
+          updatedAt: new Date().toISOString()
+        }).catch(() => null),
+        nutrolixCore.firestoreDeleteBothDbs(`payuPendingOrders/${safeOrderId}`).catch(() => null)
+      ]);
+      return { ok: true, alreadyConfirmed: true, isCodSettlement: false, orderId: safeOrderId, order: existingRemoteOrder };
+    }
+
+    // Build complete confirmed order from snapshot (prefers per-txnid snapshot, then targetOrder, then txnDoc fields)
+    const snapshotBase = (txnDoc && txnDoc.orderSnapshot && typeof txnDoc.orderSnapshot === 'object')
+      ? txnDoc.orderSnapshot
+      : (targetOrder && typeof targetOrder === 'object' ? targetOrder : {});
+    const resolvedOrderId = safeOrderId || String(snapshotBase.orderId || snapshotBase.id || (txnDoc && txnDoc.orderId) || '').trim();
+    const confirmedNowMs = Date.now();
+    const confirmedNowIso = new Date(confirmedNowMs).toISOString();
+    const resolvedAmountNum = Number(snapshotBase.grandTotal || snapshotBase.total || paidAmount || (txnDoc && txnDoc.amount) || 0);
+    const payuResolvedPhone = customerSync.extractOrderPhone(snapshotBase) ||
+      payuReconcile.clean10IndianPhone((txnDoc && txnDoc.customerPhone) || fallbackPhone || '') || '';
+    const resolvedEmail = customerSync.extractOrderEmail(snapshotBase) ||
+      normalizeEmail((txnDoc && txnDoc.customerEmail) || fallbackEmail || '');
+    const resolvedName = nutrolixCore.pickBestCustomerName(
+      snapshotBase.customerName,
+      snapshotBase.customer && snapshotBase.customer.name,
+      snapshotBase.deliveryAddress && snapshotBase.deliveryAddress.name,
+      fallbackName
+    );
+    const canonicalUid = snapshotBase.uid || (txnDoc && txnDoc.uid) || (payuResolvedPhone ? nutrolixCore.canonicalCustomerUid(payuResolvedPhone) : '');
+
+    const confirmedOrder = {
+      ...snapshotBase,
+      id: resolvedOrderId,
+      orderId: resolvedOrderId,
+      uid: canonicalUid,
+      customerName: resolvedName,
+      customerPhone: payuResolvedPhone || snapshotBase.customerPhone || '',
+      verifiedPhone: payuResolvedPhone || snapshotBase.verifiedPhone || '',
+      customerEmail: resolvedEmail || snapshotBase.customerEmail || '',
+      customer: {
+        ...(snapshotBase.customer && typeof snapshotBase.customer === 'object' ? snapshotBase.customer : {}),
+        name: resolvedName,
+        phone: payuResolvedPhone || (snapshotBase.customer && snapshotBase.customer.phone) || '',
+        verifiedPhone: payuResolvedPhone || (snapshotBase.customer && snapshotBase.customer.verifiedPhone) || '',
+        email: resolvedEmail || (snapshotBase.customer && snapshotBase.customer.email) || ''
+      },
+      txnid: safeTxnid,
+      paymentMethod: snapshotBase.paymentMethod || 'PayU Online Payment (UPI, Cards, NetBanking)',
+      paymentStatus: 'PAID via PayU India',
+      paymentVerificationSource: verificationSource,
+      status: 'Order Confirmed',
+      payuPaymentId: mihpayid || '',
+      grandTotal: resolvedAmountNum > 0 ? resolvedAmountNum : Number(paidAmount || 0),
+      total: resolvedAmountNum > 0 ? resolvedAmountNum : Number(paidAmount || 0),
+      foodDiscount: 0,
+      foodOfferType: null,
+      confirmedAt: confirmedNowIso,
+      statusUpdatedAt: confirmedNowIso,
+      createdAt: snapshotBase.createdAt || confirmedNowIso,
+      timestamp: confirmedNowMs,
+      orderTimeMillis: confirmedNowMs
+    };
+    delete confirmedOrder._docId;
+    delete confirmedOrder._docName;
+    delete confirmedOrder.attemptTxnids;
+
+    if (confirmedOrder.orderId) {
+      confirmedOrder.trackingSlug = trackingSlugUtil.ensureOrderTrackingSlug(confirmedOrder);
+      confirmedOrder.trackingUrl = `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(confirmedOrder.trackingSlug || confirmedOrder.orderId)}`;
+    }
+
+    const confirmedIdx = orders.findIndex(o => o.orderId === confirmedOrder.orderId || o.id === confirmedOrder.orderId);
+    if (confirmedIdx >= 0) orders[confirmedIdx] = confirmedOrder;
+    else if (confirmedOrder.orderId) orders.unshift(confirmedOrder);
+    safeWriteJson(ordersFile, orders);
+    invalidateOrdersCaches();
+    invalidateUsersCache();
+
+    if (confirmedOrder.orderId) {
+      await Promise.all([
+        patchFirestoreWithRetry(`orders/${confirmedOrder.orderId}`, confirmedOrder, 3),
+        persistOrderTrackingSlugMapping(confirmedOrder).catch(() => null),
+        publishLatestOrdersFeed(orders).catch(() => null),
+        patchFirestoreWithRetry(`payuTransactions/${safeTxnid}`, {
+          paymentStatus: 'PAID via PayU India',
+          payuPaymentId: mihpayid || '',
+          orderId: confirmedOrder.orderId,
+          verificationSource,
+          updatedAt: confirmedNowIso
+        }, 2),
+        nutrolixCore.firestoreDeleteBothDbs(`payuPendingOrders/${confirmedOrder.orderId}`).catch(() => null)
+      ]);
+
+      // Isolate customer push, admin ring push & auto WhatsApp so no notification glitch can ever drop the order
+      const confirmedCopy = nutrolixCore.buildOrderStatusNotificationCopy(confirmedOrder.orderId, 'Order Confirmed');
+      const [, , payuWaOutcome] = await Promise.allSettled([
+        dispatchPushToCustomer({
+          uid: confirmedOrder.uid || '',
+          customerPhone: payuResolvedPhone,
+          customerEmail: resolvedEmail || '',
+          orderId: confirmedOrder.orderId,
+          status: 'Order Confirmed',
+          title: confirmedCopy.title,
+          message: confirmedCopy.message,
+          dedupKey: confirmedCopy.dedupKey
+        }),
+        dispatchPushToAdmins({
+          orderId: confirmedOrder.orderId,
+          total: confirmedOrder.grandTotal || Number(paidAmount) || 0,
+          customerName: confirmedOrder.customerName || resolvedName,
+          customerPhone: payuResolvedPhone,
+          paymentMethod: confirmedOrder.paymentMethod || 'PayU Online',
+          orderSource: confirmedOrder.orderSource || 'Website'
+        }).then(() => {
+          markAdminOrderNotified(confirmedOrder.orderId);
+        }),
+        Promise.race([
+          triggerAutoWhatsappForOrder(confirmedOrder, 'Order Confirmed', {
+            customerPhone: payuResolvedPhone,
+            amount: confirmedOrder.grandTotal || Number(paidAmount) || 0
+          }),
+          new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), waTimeoutMs))
+        ])
+      ]);
+      const payuWaVal = payuWaOutcome && payuWaOutcome.status === 'fulfilled' ? payuWaOutcome.value : null;
+      if (payuWaVal && payuWaVal.sent && payuWaVal.stageKey) {
+        const nextSentStages = {
+          ...(confirmedOrder.whatsappSentStages && typeof confirmedOrder.whatsappSentStages === 'object' ? confirmedOrder.whatsappSentStages : {}),
+          [payuWaVal.stageKey]: confirmedNowIso
+        };
+        await nutrolixCore.firestorePatchBothDbs(`orders/${confirmedOrder.orderId}`, {
+          whatsappSentStages: nextSentStages
+        }).catch(() => null);
+      }
+    }
+
+    return { ok: true, alreadyConfirmed: false, isCodSettlement: false, orderId: confirmedOrder.orderId, order: confirmedOrder };
+    })(args);
+
+    if (lockKey) {
+      PAYU_CONFIRM_INFLIGHT.set(lockKey, runConfirm);
+      runConfirm.finally(() => {
+        if (PAYU_CONFIRM_INFLIGHT.get(lockKey) === runConfirm) {
+          PAYU_CONFIRM_INFLIGHT.delete(lockKey);
+        }
+      });
+    }
+    return runConfirm;
+  };
+
+  // Reconcile recent pending/failed PayU transactions directly against PayU India S2S verify_payment API
+  const reconcilePendingPayuOrders = async ({ lookbackHours = 72, maxTxnids = 30 } = {}) => {
+    const cutoffMs = Date.now() - (Math.max(1, Number(lookbackHours) || 72) * 3600 * 1000);
+    const pendingByOrderId = new Map();
+    const txnById = new Map();
+
+    try {
+      const [pendDef, pendNamed, txnDef, txnNamed] = await Promise.all([
+        nutrolixCore.firestoreListCollectionPaginated('payuPendingOrders', nutrolixCore.DEFAULT_DB_ID, 80, '').catch(() => ({ docs: [] })),
+        nutrolixCore.firestoreListCollectionPaginated('payuPendingOrders', nutrolixCore.NAMED_DB_ID, 80, '').catch(() => ({ docs: [] })),
+        nutrolixCore.firestoreListCollectionPaginated('payuTransactions', nutrolixCore.DEFAULT_DB_ID, 100, '').catch(() => ({ docs: [] })),
+        nutrolixCore.firestoreListCollectionPaginated('payuTransactions', nutrolixCore.NAMED_DB_ID, 100, '').catch(() => ({ docs: [] }))
+      ]);
+
+      for (const doc of [...(pendDef.docs || []), ...(pendNamed.docs || [])]) {
+        const oid = String(doc.orderId || doc.id || doc._docId || '').trim();
+        if (oid) pendingByOrderId.set(oid, { ...(pendingByOrderId.get(oid) || {}), ...doc });
+      }
+      for (const doc of [...(txnDef.docs || []), ...(txnNamed.docs || [])]) {
+        const tid = String(doc.txnid || doc._docId || '').trim();
+        if (tid) txnById.set(tid, { ...(txnById.get(tid) || {}), ...doc });
+      }
+    } catch (_) {}
+
+    const candidateTxnids = [];
+    const seen = new Set();
+    const pushCandidate = (tid, tsVal) => {
+      const clean = String(tid || '').trim();
+      if (!clean || seen.has(clean) || !/^[A-Za-z0-9_-]{4,64}$/.test(clean)) return;
+      if (tsVal && tsVal < cutoffMs) return;
+      seen.add(clean);
+      candidateTxnids.push(clean);
+    };
+
+    // 1. All txnids attached to payuPendingOrders
+    for (const pend of pendingByOrderId.values()) {
+      const ts = Number(pend.timestamp || pend.orderTimeMillis || Date.parse(pend.createdAt || 0) || 0);
+      if (Array.isArray(pend.attemptTxnids)) {
+        for (const t of pend.attemptTxnids) pushCandidate(t, ts);
+      }
+      if (pend.txnid) pushCandidate(pend.txnid, ts);
+    }
+    // 2. Recent payuTransactions that are NOT already marked PAID
+    for (const txn of txnById.values()) {
+      const st = String(txn.paymentStatus || '').toUpperCase();
+      if (st.includes('PAID') && !st.includes('PENDING') && !st.includes('FAIL')) continue;
+      const ts = Number(Date.parse(txn.updatedAt || txn.createdAt || 0) || 0);
+      pushCandidate(txn.txnid || txn._docId, ts);
+    }
+
+    const limitedTxnids = candidateTxnids.slice(0, maxTxnids);
+    if (!limitedTxnids.length) {
+      return { checked: 0, recovered: 0, duplicatesDetected: 0, recoveredOrderIds: [] };
+    }
+
+    const verifyRes = await payuReconcile.verifyPayuTransactionsFromGateway(limitedTxnids, {
+      key: PAYU_KEY,
+      salt: PAYU_SALT,
+      paymentUrl: PAYU_PAYMENT_URL
+    });
+    if (!verifyRes.ok) {
+      return { checked: limitedTxnids.length, recovered: 0, duplicatesDetected: 0, recoveredOrderIds: [], error: verifyRes.error || 'PayU verify API unavailable' };
+    }
+
+    let recovered = 0;
+    let duplicatesDetected = 0;
+    const recoveredOrderIds = [];
+
+    for (const tid of limitedTxnids) {
+      const gw = verifyRes.transactions[tid];
+      if (!gw || !gw.isPaid) continue;
+      const txnDoc = txnById.get(tid) || await nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${tid}`).catch(() => null);
+      let ordId = String((txnDoc && txnDoc.orderId) || '').trim();
+      if (!ordId) {
+        for (const [k, p] of pendingByOrderId.entries()) {
+          if (p.txnid === tid || (Array.isArray(p.attemptTxnids) && p.attemptTxnids.includes(tid))) {
+            ordId = k;
+            break;
+          }
+        }
+      }
+      if (!ordId) continue;
+      const pendOrd = pendingByOrderId.get(ordId) || (txnDoc && txnDoc.orderSnapshot) || null;
+      const expectedAmt = Number((txnDoc && txnDoc.amount) || (pendOrd && (pendOrd.grandTotal || pendOrd.total || pendOrd.amount)) || 0);
+      if (expectedAmt > 0 && !payuReconcile.isPayuAmountMatch(expectedAmt, gw.amount || gw.netAmountDebit, 1.0)) {
+        continue;
+      }
+      const confirmed = await confirmPaidPayuOrder({
+        safeOrderId: ordId,
+        safeTxnid: tid,
+        mihpayid: gw.mihpayid,
+        paidAmount: gw.amount || gw.netAmountDebit || expectedAmt,
+        targetOrder: pendOrd,
+        txnDoc,
+        isCodSettlementTxn: Boolean(txnDoc && txnDoc.isCodSettlement === true),
+        fallbackPhone: gw.phone || '',
+        fallbackName: gw.firstname || '',
+        verificationSource: 'payu_s2s_reconcile',
+        waTimeoutMs: 3000
+      });
+      if (confirmed && confirmed.ok) {
+        if (confirmed.duplicatePaymentDetected) {
+          duplicatesDetected++;
+        } else if (!confirmed.alreadyConfirmed) {
+          recovered++;
+          if (confirmed.orderId && !recoveredOrderIds.includes(confirmed.orderId)) {
+            recoveredOrderIds.push(confirmed.orderId);
+          }
+        }
+      }
+    }
+
+    return {
+      checked: limitedTxnids.length,
+      recovered,
+      duplicatesDetected,
+      recoveredOrderIds
+    };
+  };
+
+  // Endpoint 1: Initiate PayU Live Payment (with WhatsApp OTP verification + Anti-Double-Charge S2S Guard)
   if (req.method === 'POST' && reqPath === '/api/payu/initiate') {
     let body = '';
     req.on('data', chunk => body += chunk);
@@ -5923,6 +6407,95 @@ const server = http.createServer(async (req, res) => {
         const orderData = JSON.parse(body || '{}');
         const rawOrderId = String(orderData.orderId || ('ORD-' + Math.floor(100000 + Math.random() * 900000))).trim();
         const orderId = rawOrderId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48) || ('ORD-' + Math.floor(100000 + Math.random() * 900000));
+
+        const phone = customerSync.extractOrderPhone(orderData);
+        if (!nutrolixCore.isValidIndianMobile(phone)) {
+          res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, error: 'Valid 10-digit mobile number is required for online payment.' }));
+          return;
+        }
+
+        // Server-side WhatsApp OTP verification guard (blocks unverified checkout attempts)
+        const payuAuthCheck = await verifyCustomerCheckoutAuth(req, orderData, phone);
+        if (!payuAuthCheck.verified) {
+          res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({
+            success: false,
+            code: 'OTP_VERIFICATION_REQUIRED',
+            error: 'Please verify your WhatsApp mobile number with OTP before making payment.'
+          }));
+          return;
+        }
+
+        // ANTI-DOUBLE-PAYMENT GUARD: Before opening PayU again for this orderId, verify whether it is ALREADY PAID!
+        const [existingPaidOrder, existingPendingOrder] = await Promise.all([
+          nutrolixCore.firestoreGetFirstAvailable(`orders/${orderId}`).catch(() => null),
+          nutrolixCore.firestoreGetFirstAvailable(`payuPendingOrders/${orderId}`).catch(() => null)
+        ]);
+        const existingPaidStatus = String((existingPaidOrder && existingPaidOrder.paymentStatus) || '').toUpperCase();
+        if (existingPaidOrder && existingPaidStatus.includes('PAID') && !existingPaidStatus.includes('PENDING') && !existingPaidStatus.includes('FAIL')) {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({
+            success: true,
+            alreadyPaid: true,
+            orderId,
+            redirectUrl: `/orders.html?orderId=${encodeURIComponent(orderId)}&payment=success`,
+            message: 'Your payment for this order is already confirmed!'
+          }));
+          return;
+        }
+
+        const prevAttemptTxnids = [];
+        if (existingPendingOrder) {
+          if (Array.isArray(existingPendingOrder.attemptTxnids)) {
+            for (const t of existingPendingOrder.attemptTxnids) {
+              if (t && !prevAttemptTxnids.includes(t)) prevAttemptTxnids.push(String(t));
+            }
+          }
+          if (existingPendingOrder.txnid && !prevAttemptTxnids.includes(String(existingPendingOrder.txnid))) {
+            prevAttemptTxnids.push(String(existingPendingOrder.txnid));
+          }
+        }
+        if (prevAttemptTxnids.length > 0) {
+          try {
+            const priorVerify = await payuReconcile.verifyPayuTransactionsFromGateway(prevAttemptTxnids, {
+              key: PAYU_KEY,
+              salt: PAYU_SALT,
+              paymentUrl: PAYU_PAYMENT_URL,
+              timeoutMs: 6500
+            });
+            if (priorVerify.ok) {
+              for (const priorTid of prevAttemptTxnids) {
+                const gwRec = priorVerify.transactions[priorTid];
+                if (gwRec && gwRec.isPaid) {
+                  const priorTxnDoc = await nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${priorTid}`).catch(() => null);
+                  await confirmPaidPayuOrder({
+                    safeOrderId: orderId,
+                    safeTxnid: priorTid,
+                    mihpayid: gwRec.mihpayid,
+                    paidAmount: gwRec.amount || gwRec.netAmountDebit || (existingPendingOrder && existingPendingOrder.grandTotal) || 0,
+                    targetOrder: existingPendingOrder,
+                    txnDoc: priorTxnDoc,
+                    isCodSettlementTxn: false,
+                    fallbackPhone: phone,
+                    verificationSource: 'payu_pre_initiate_guard'
+                  });
+                  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+                  res.end(JSON.stringify({
+                    success: true,
+                    alreadyPaid: true,
+                    orderId,
+                    txnid: priorTid,
+                    redirectUrl: `/orders.html?orderId=${encodeURIComponent(orderId)}&payment=success`,
+                    message: 'Your previous payment succeeded! Order confirmed — no second payment needed.'
+                  }));
+                  return;
+                }
+              }
+            }
+          } catch (_) {}
+        }
+
         // Strictly <= 25 chars and cryptographically unique on EVERY click/retry so PayU never rejects a duplicate txnid
         const cleanOrderToken = String(orderId).replace(/[^A-Za-z0-9]/g, '').slice(-8) || 'ORDER';
         const txnid = ('NTX_' + cleanOrderToken + '_' + crypto.randomBytes(4).toString('hex').toUpperCase()).slice(0, 25);
@@ -5954,12 +6527,6 @@ const server = http.createServer(async (req, res) => {
 
         const rawEmail = String(orderData.customerEmail || orderData.email || '').trim();
         const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : 'customer@nutrolix.in';
-        const phone = customerSync.extractOrderPhone(orderData);
-        if (!nutrolixCore.isValidIndianMobile(phone)) {
-          res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-          res.end(JSON.stringify({ success: false, error: 'Valid 10-digit mobile number is required for online payment.' }));
-          return;
-        }
         const canonicalUid = nutrolixCore.canonicalCustomerUid(phone) || orderData.uid || '';
         const rawPayuSource = String(orderData.orderSource || orderData.source || orderData.platform || '').trim().toLowerCase();
         const payuOrderSource = (rawPayuSource === 'app' || rawPayuSource.includes('android') || rawPayuSource.includes('apk')) ? 'App' : 'Website';
@@ -6018,19 +6585,99 @@ const server = http.createServer(async (req, res) => {
         }
         const amount = numericAmount.toFixed(2);
 
+        // CROSS-ORDERID ANTI-DOUBLE-PAYMENT GUARD:
+        // Even if the customer's browser/WebView restarted and generated a NEW orderId, check recent pending attempts
+        // for the SAME phone + SAME amount within the last 10 minutes on PayU S2S BEFORE charging them a 2nd time!
+        try {
+          const tenMinAgoMs = Date.now() - (10 * 60 * 1000);
+          const recentPhoneQueries = nutrolixCore.BOTH_DB_IDS.map((dbId) =>
+            nutrolixCore.firestoreRunQuery({
+              from: [{ collectionId: 'payuPendingOrders' }],
+              where: { fieldFilter: { field: { fieldPath: 'customerPhone' }, op: 'EQUAL', value: { stringValue: phone } } },
+              limit: 8
+            }, '', dbId).catch(() => [])
+          );
+          const recentPendingDocs = (await Promise.all(recentPhoneQueries)).flat();
+          const crossTxnMap = new Map();
+          for (const pDoc of recentPendingDocs) {
+            const pOrdId = String(pDoc.orderId || pDoc.id || pDoc._docId || '').trim();
+            if (!pOrdId || pOrdId === orderId) continue;
+            const pTs = Number(pDoc.timestamp || pDoc.orderTimeMillis || Date.parse(pDoc.createdAt || 0) || 0);
+            if (pTs && pTs < tenMinAgoMs) continue;
+            const pAmt = Number(pDoc.grandTotal || pDoc.total || pDoc.amount || 0);
+            if (!payuReconcile.isPayuAmountMatch(numericAmount, pAmt, 1.0)) continue;
+            const tids = [];
+            if (Array.isArray(pDoc.attemptTxnids)) tids.push(...pDoc.attemptTxnids);
+            if (pDoc.txnid) tids.push(pDoc.txnid);
+            for (const tid of tids) {
+              const cleanTid = String(tid || '').trim();
+              if (cleanTid && !crossTxnMap.has(cleanTid)) {
+                crossTxnMap.set(cleanTid, { orderId: pOrdId, pendDoc: pDoc });
+              }
+            }
+          }
+          const crossTxnIds = Array.from(crossTxnMap.keys()).slice(0, 8);
+          if (crossTxnIds.length > 0) {
+            const crossVerify = await payuReconcile.verifyPayuTransactionsFromGateway(crossTxnIds, {
+              key: PAYU_KEY,
+              salt: PAYU_SALT,
+              paymentUrl: PAYU_PAYMENT_URL,
+              timeoutMs: 5500
+            });
+            if (crossVerify.ok) {
+              for (const cid of crossTxnIds) {
+                const gwRec = crossVerify.transactions[cid];
+                if (gwRec && gwRec.isPaid) {
+                  const meta = crossTxnMap.get(cid);
+                  const priorTxnDoc = await nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${cid}`).catch(() => null);
+                  await confirmPaidPayuOrder({
+                    safeOrderId: meta.orderId,
+                    safeTxnid: cid,
+                    mihpayid: gwRec.mihpayid,
+                    paidAmount: gwRec.amount || gwRec.netAmountDebit || numericAmount,
+                    targetOrder: meta.pendDoc,
+                    txnDoc: priorTxnDoc,
+                    isCodSettlementTxn: false,
+                    fallbackPhone: phone,
+                    verificationSource: 'payu_cross_order_guard'
+                  });
+                  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+                  res.end(JSON.stringify({
+                    success: true,
+                    alreadyPaid: true,
+                    orderId: meta.orderId,
+                    txnid: cid,
+                    redirectUrl: `/orders.html?orderId=${encodeURIComponent(meta.orderId)}&payment=success`,
+                    message: 'Your recent payment for ₹' + numericAmount + ' already succeeded! Opening your confirmed order.'
+                  }));
+                  return;
+                }
+              }
+            }
+          }
+        } catch (_) {}
+
         // Calculate Official PayU SHA-512 Hash
         const hashString = `${PAYU_KEY}|${txnid}|${amount}|${productinfo}|${firstname}|${email}|||||||||||${PAYU_SALT}`;
         const hash = crypto.createHash('sha512').update(hashString).digest('hex');
 
-        const host = req.headers['host'] || 'nutrolix.in';
-        const protocol = (req.headers['x-forwarded-proto'] || 'https');
+        const host = String(req.headers['host'] || 'nutrolix.in').split(',')[0].trim();
+        const rawProto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim().toLowerCase();
+        const protocol = (rawProto === 'http' && /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) ? 'http' : 'https';
         const baseUrl = `${protocol}://${host}`;
 
         const surl = `${baseUrl}/api/payu/response`;
         const furl = `${baseUrl}/api/payu/response`;
 
+        const attemptTxnids = [...prevAttemptTxnids.slice(-9), txnid];
+        const cleanOrderData = { ...orderData };
+        delete cleanOrderData.customerSessionToken;
+        if (Array.isArray(cleanOrderData.items)) {
+          cleanOrderData.items = sanitizePayuSnapshotItems(cleanOrderData.items);
+        }
+
         const pendingOrder = {
-          ...orderData,
+          ...cleanOrderData,
           id: orderId,
           orderId,
           uid: canonicalUid,
@@ -6064,6 +6711,7 @@ const server = http.createServer(async (req, res) => {
           verifiedPhone: phone,
           customerEmail: normalizeEmail(email),
           txnid,
+          attemptTxnids,
           paymentMethod: 'PayU Online Payment (UPI, Cards, NetBanking)',
           paymentStatus: 'PAYMENT_PENDING',
           status: orderData.status || 'Payment Pending',
@@ -6074,8 +6722,7 @@ const server = http.createServer(async (req, res) => {
           timestamp: Date.now(),
           orderTimeMillis: Date.now()
         };
-        // Keep unpaid checkout attempts outside the customer/admin orders collection.
-        // They become real orders only after a verified PayU success callback.
+        // Store the complete orderSnapshot inside payuTransactions/{txnid} TOO, so a retry NEVER overwrites or orphans Attempt 1!
         const txnRecord = {
           txnid,
           orderId,
@@ -6084,19 +6731,13 @@ const server = http.createServer(async (req, res) => {
           customerEmail: normalizeEmail(email),
           amount,
           paymentStatus: 'PAYMENT_PENDING',
-          createdAt: pendingOrder.createdAt
+          createdAt: pendingOrder.createdAt,
+          orderSnapshot: pendingOrder
         };
-        let persistResults = await Promise.all([
-          nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${orderId}`, pendingOrder),
-          nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, txnRecord)
+        const persistResults = await Promise.all([
+          patchFirestoreWithRetry(`payuPendingOrders/${orderId}`, pendingOrder, 2),
+          patchFirestoreWithRetry(`payuTransactions/${txnid}`, txnRecord, 2)
         ]);
-        if (!persistResults.every(result => result && result.anySuccess)) {
-          await new Promise(resolve => setTimeout(resolve, 250));
-          persistResults = await Promise.all([
-            nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${orderId}`, pendingOrder),
-            nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, txnRecord)
-          ]);
-        }
         if (!persistResults.every(result => result && result.anySuccess)) {
           throw new Error('Unable to securely save pending payment. Please retry payment.');
         }
@@ -6125,270 +6766,364 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Endpoint 2: PayU Webhook / Callback Handler (Durable across stateless Vercel instances)
-  if (req.method === 'POST' && reqPath === '/api/payu/response') {
-    let body = '';
-    req.on('data', chunk => body += chunk);
-    req.on('end', async () => {
-      try {
-        const querystring = require('querystring');
-        const trimmedBody = String(body || '').trim();
-        let params = {};
-        if (trimmedBody.startsWith('{')) {
-          try {
-            params = JSON.parse(trimmedBody);
-          } catch (_) {
-            params = querystring.parse(body);
-          }
-        } else {
-          params = querystring.parse(body);
-        }
+  // Endpoint 2: PayU Browser Callback & Server-to-Server Webhook Handler (/api/payu/response & /api/payu/webhook)
+  if ((req.method === 'POST' || req.method === 'GET') && (reqPath === '/api/payu/response' || reqPath === '/api/payu/webhook')) {
+    const isWebhookEndpoint = reqPath === '/api/payu/webhook';
+    const wantsJsonResponse = isWebhookEndpoint || String(req.headers.accept || '').toLowerCase().includes('application/json');
 
-        const status = String(params.status || '').trim();
+    const handlePayuCallbackParams = async (params) => {
+      try {
+        const status = String(params.status || '').trim().toLowerCase();
         const txnid = String(params.txnid || '').trim();
         const safeTxnid = /^[A-Za-z0-9_-]{1,64}$/.test(txnid) ? txnid : '';
         const amount = params.amount;
-        const productinfo = params.productinfo;
-        const firstname = params.firstname;
-        const email = params.email;
-        const receivedHash = String(params.hash || '').trim().toLowerCase();
-        const mihpayid = params.mihpayid || '';
+        const firstname = params.firstname || '';
+        const email = params.email || '';
+        let mihpayid = String(params.mihpayid || '').trim();
 
-        const resHashString = `${PAYU_SALT}|${status}|||||||||||${email}|${firstname}|${productinfo}|${amount}|${txnid}|${PAYU_KEY}`;
-        const calculatedHash = crypto.createHash('sha512').update(resHashString).digest('hex').toLowerCase();
-        const hashMatches = Boolean(
-          receivedHash &&
-          receivedHash.length === calculatedHash.length &&
-          crypto.timingSafeEqual(Buffer.from(receivedHash, 'utf8'), Buffer.from(calculatedHash, 'utf8'))
-        );
+        // 1. Official PayU India reverse SHA-512 hash check (supports standard + additionalCharges + udf1..udf10)
+        const hashCheck = payuReconcile.verifyPayuReverseHash(params, PAYU_KEY, PAYU_SALT);
+        let hashMatches = hashCheck.valid;
+        let verificationSource = hashMatches ? `payu_callback_${hashCheck.matchedVariant}` : 'payu_callback';
 
         const ordersFile = path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json');
         let orders = safeReadJson(ordersFile, []);
         if (!Array.isArray(orders)) orders = [];
         const orderIdx = safeTxnid ? orders.findIndex(o => o.txnid === safeTxnid) : -1;
-        let orderId = safeTxnid && safeTxnid.includes('_') ? safeTxnid.split('_')[1] : '';
-        let targetOrder = null;
+
         let txnDoc = null;
         if (safeTxnid) {
-          txnDoc = await nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${safeTxnid}`);
-          if (txnDoc && txnDoc.orderId) orderId = String(txnDoc.orderId);
+          txnDoc = await nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${safeTxnid}`).catch(() => null);
         }
-        const safeOrderId = /^[A-Za-z0-9_-]{1,64}$/.test(String(orderId || '')) ? String(orderId) : '';
+        let orderId = String((txnDoc && txnDoc.orderId) || (safeTxnid && safeTxnid.includes('_') ? safeTxnid.split('_')[1] : '') || '').trim();
+        const safeOrderId = /^[A-Za-z0-9_-]{1,64}$/.test(orderId) ? orderId : '';
         const isCodSettlementTxn = Boolean(txnDoc && txnDoc.isCodSettlement === true);
-        if (safeOrderId) {
+
+        let targetOrder = null;
+        if (txnDoc && txnDoc.orderSnapshot && typeof txnDoc.orderSnapshot === 'object' && !isCodSettlementTxn) {
+          targetOrder = txnDoc.orderSnapshot;
+        }
+        if (!targetOrder && safeOrderId) {
           if (isCodSettlementTxn) {
-            targetOrder = orders.find(o => o.orderId === safeOrderId || o.id === safeOrderId) || null;
-            if (!targetOrder) {
-              targetOrder = await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`);
-            }
+            targetOrder = orders.find(o => o.orderId === safeOrderId || o.id === safeOrderId) ||
+              await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`).catch(() => null);
           } else {
-            targetOrder = await nutrolixCore.firestoreGetFirstAvailable(`payuPendingOrders/${safeOrderId}`);
+            targetOrder = await nutrolixCore.firestoreGetFirstAvailable(`payuPendingOrders/${safeOrderId}`).catch(() => null);
           }
         }
-        // Backward compatibility for payments initiated before this fix.
         if (!targetOrder && orderIdx >= 0) targetOrder = orders[orderIdx];
         if (!targetOrder && safeOrderId) {
-          const legacyOrder = await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`);
-          if (legacyOrder && legacyOrder.txnid === safeTxnid &&
-              String(legacyOrder.paymentStatus || '').toUpperCase().includes('PENDING')) {
-            targetOrder = legacyOrder;
-          }
+          const existingOrder = await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`).catch(() => null);
+          if (existingOrder) targetOrder = existingOrder;
         }
-        const expectedAmountNum = Number((isCodSettlementTxn ? (txnDoc.amount || (targetOrder && (targetOrder.grandTotal || targetOrder.total))) : (targetOrder && (targetOrder.amount || targetOrder.grandTotal || targetOrder.total))) || 0);
-        const amountMatches = Boolean(targetOrder && expectedAmountNum > 0 && expectedAmountNum.toFixed(2) === Number(amount).toFixed(2));
-        const txnidMatchesOrder = isCodSettlementTxn
-          ? Boolean(txnDoc && txnDoc.txnid === safeTxnid && String(txnDoc.orderId) === safeOrderId)
-          : Boolean(targetOrder && targetOrder.txnid === safeTxnid);
-        const verifiedSuccess = status === 'success' &&
+
+        const expectedAmountNum = Number(
+          (txnDoc && txnDoc.amount) ||
+          (targetOrder && (targetOrder.amount || targetOrder.grandTotal || targetOrder.total)) ||
+          0
+        );
+        let effectiveAmount = Number(amount || 0);
+        let amountMatches = Boolean(targetOrder && expectedAmountNum > 0 && payuReconcile.isPayuAmountMatch(expectedAmountNum, effectiveAmount, 0.05));
+        // Support BOTH direct txnid match AND attemptTxnids / txnDoc match (never drops Attempt 1 after a retry!)
+        const txnidMatchesOrder = Boolean(
+          (txnDoc && txnDoc.txnid === safeTxnid && (!safeOrderId || String(txnDoc.orderId) === safeOrderId)) ||
+          (targetOrder && (
+            targetOrder.txnid === safeTxnid ||
+            (Array.isArray(targetOrder.attemptTxnids) && targetOrder.attemptTxnids.includes(safeTxnid))
+          ))
+        );
+
+        let verifiedSuccess = status === 'success' &&
           hashMatches &&
           Boolean(safeTxnid && safeOrderId && targetOrder && txnidMatchesOrder && amountMatches);
 
-        if (verifiedSuccess && isCodSettlementTxn) {
-          const paidNowIso = new Date().toISOString();
-          const settledOrder = {
-            ...(targetOrder || {}),
-            id: safeOrderId,
-            orderId: safeOrderId,
-            txnid: safeTxnid,
-            payuPaymentId: mihpayid,
-            paymentStatus: 'PAID via PayU India (COD Online)',
-            codPaidOnline: true,
-            codPaidAt: paidNowIso,
-            status: (targetOrder && targetOrder.status) || 'Delivered',
-            statusUpdatedAt: paidNowIso
-          };
-          delete settledOrder._docId;
-          delete settledOrder._docName;
-
-          const existingIdx = orders.findIndex(o => o.orderId === safeOrderId || o.id === safeOrderId);
-          if (existingIdx >= 0) orders[existingIdx] = settledOrder;
-          else orders.unshift(settledOrder);
-          safeWriteJson(ordersFile, orders);
-          invalidateOrdersCaches();
-
-          await Promise.all([
-            nutrolixCore.firestorePatchBothDbs(`orders/${safeOrderId}`, {
-              txnid: safeTxnid,
-              payuPaymentId: mihpayid,
-              paymentStatus: 'PAID via PayU India (COD Online)',
-              codPaidOnline: true,
-              codPaidAt: paidNowIso,
-              statusUpdatedAt: paidNowIso
-            }),
-            publishLatestOrdersFeed(orders).catch(() => null),
-            nutrolixCore.firestorePatchBothDbs(`payuTransactions/${safeTxnid}`, {
-              paymentStatus: 'PAID via PayU India (COD Online)',
-              payuPaymentId: mihpayid,
-              updatedAt: paidNowIso
-            })
-          ]);
-
-          const codSuccessRedirect = (txnDoc && txnDoc.returnTo === 'orders')
-            ? `/orders.html?orderId=${encodeURIComponent(safeOrderId)}&codPaid=1`
-            : `/track/${encodeURIComponent(safeOrderId)}?codPaid=1`;
-          res.writeHead(302, { 'Location': codSuccessRedirect });
-          res.end();
-        } else if (verifiedSuccess) {
-          const confirmedNowMs = Date.now();
-          const confirmedNowIso = new Date(confirmedNowMs).toISOString();
-          const confirmedOrder = {
-            ...(targetOrder || {}),
-            id: orderId || (targetOrder && targetOrder.orderId),
-            orderId: orderId || (targetOrder && targetOrder.orderId),
-            txnid,
-            paymentStatus: 'PAID via PayU India',
-            status: 'Order Confirmed',
-            payuPaymentId: mihpayid,
-            foodDiscount: 0,
-            foodOfferType: null,
-            confirmedAt: confirmedNowIso,
-            statusUpdatedAt: confirmedNowIso,
-            timestamp: confirmedNowMs,
-            orderTimeMillis: confirmedNowMs
-          };
-          delete confirmedOrder._docId;
-          delete confirmedOrder._docName;
-
-          const confirmedIdx = orders.findIndex(o => o.orderId === confirmedOrder.orderId || o.id === confirmedOrder.orderId);
-          if (confirmedIdx >= 0) orders[confirmedIdx] = confirmedOrder;
-          else if (confirmedOrder.orderId) orders.unshift(confirmedOrder);
-          safeWriteJson(ordersFile, orders);
-          invalidateOrdersCaches();
-          invalidateUsersCache();
-
-          if (confirmedOrder.orderId) {
-            confirmedOrder.trackingSlug = trackingSlugUtil.ensureOrderTrackingSlug(confirmedOrder);
-            confirmedOrder.trackingUrl = `${nutrolixSeo.SITE_ORIGIN}/track/${encodeURIComponent(confirmedOrder.trackingSlug || confirmedOrder.orderId)}`;
-            if (confirmedIdx >= 0) orders[confirmedIdx] = confirmedOrder;
-            safeWriteJson(ordersFile, orders);
-            await Promise.all([
-              nutrolixCore.firestorePatchBothDbs(`orders/${confirmedOrder.orderId}`, confirmedOrder),
-              persistOrderTrackingSlugMapping(confirmedOrder).catch(() => null),
-              publishLatestOrdersFeed(orders).catch(() => null),
-              nutrolixCore.firestorePatchBothDbs(`payuTransactions/${txnid}`, {
-                paymentStatus: 'PAID via PayU India',
-                payuPaymentId: mihpayid,
-                updatedAt: confirmedOrder.statusUpdatedAt
-              }),
-              nutrolixCore.firestoreDeleteBothDbs(`payuPendingOrders/${confirmedOrder.orderId}`)
-            ]);
-
-            // Isolate customer push & admin push so a customer push error can NEVER skip Admin Ring push
-            const payuResolvedPhone = customerSync.extractOrderPhone(confirmedOrder) ||
-              fast2smsWhatsapp.cleanIndianMobile(params.phone || '') || '';
-            if (payuResolvedPhone && !confirmedOrder.customerPhone) {
-              confirmedOrder.customerPhone = payuResolvedPhone;
+        // CRITICAL LIFETIME SAFEGUARD: If callback says 'success' (or arrived via GET/webhook without full hash fields)
+        // and local hash/amount check didn't pass, cross-verify authoritatively with PayU S2S verify_payment BEFORE ever failing a paid customer!
+        if (!verifiedSuccess && safeTxnid && (status === 'success' || req.method === 'GET' || isWebhookEndpoint)) {
+          try {
+            const s2s = await payuReconcile.verifyPayuTransactionsFromGateway([safeTxnid], {
+              key: PAYU_KEY,
+              salt: PAYU_SALT,
+              paymentUrl: PAYU_PAYMENT_URL,
+              timeoutMs: 8000
+            });
+            const gw = s2s.ok ? s2s.transactions[safeTxnid] : null;
+            if (gw && gw.isPaid && safeOrderId && (targetOrder || txnDoc)) {
+              const s2sAmt = gw.amount || gw.netAmountDebit || effectiveAmount;
+              const s2sAmtOk = expectedAmountNum <= 0 || payuReconcile.isPayuAmountMatch(expectedAmountNum, s2sAmt, 1.0);
+              if (s2sAmtOk) {
+                verifiedSuccess = true;
+                mihpayid = mihpayid || gw.mihpayid || '';
+                effectiveAmount = s2sAmt || expectedAmountNum;
+                verificationSource = 'payu_s2s_fallback_verified';
+              }
             }
-            const confirmedCopy = nutrolixCore.buildOrderStatusNotificationCopy(confirmedOrder.orderId, 'Order Confirmed');
-            const [, , payuWaOutcome] = await Promise.allSettled([
-              dispatchPushToCustomer({
-                uid: confirmedOrder.uid || '',
-                customerPhone: payuResolvedPhone,
-                customerEmail: customerSync.extractOrderEmail(confirmedOrder) || email || '',
-                orderId: confirmedOrder.orderId,
-                status: 'Order Confirmed',
-                title: confirmedCopy.title,
-                message: confirmedCopy.message,
-                dedupKey: confirmedCopy.dedupKey
-              }),
-              dispatchPushToAdmins({
-                orderId: confirmedOrder.orderId,
-                total: confirmedOrder.grandTotal || Number(amount) || 0,
-                customerName: confirmedOrder.customerName || firstname,
-                customerPhone: payuResolvedPhone,
-                paymentMethod: confirmedOrder.paymentMethod || 'PayU Online',
-                orderSource: confirmedOrder.orderSource || 'Website'
-              }).then(() => {
-                markAdminOrderNotified(confirmedOrder.orderId);
-              }),
-              Promise.race([
-                triggerAutoWhatsappForOrder(confirmedOrder, 'Order Confirmed', {
-                  customerPhone: payuResolvedPhone,
-                  amount: confirmedOrder.grandTotal || Number(amount) || 0
-                }),
-                new Promise((resolve) => setTimeout(() => resolve({ sent: false, timedOut: true }), 7500))
-              ])
-            ]);
-            const payuWaVal = payuWaOutcome && payuWaOutcome.status === 'fulfilled' ? payuWaOutcome.value : null;
-            if (payuWaVal && payuWaVal.sent && payuWaVal.stageKey) {
-              const nextSentStages = {
-                ...(confirmedOrder.whatsappSentStages && typeof confirmedOrder.whatsappSentStages === 'object' ? confirmedOrder.whatsappSentStages : {}),
-                [payuWaVal.stageKey]: confirmedNowIso
-              };
-              await nutrolixCore.firestorePatchBothDbs(`orders/${confirmedOrder.orderId}`, {
-                whatsappSentStages: nextSentStages
-              }).catch(() => null);
-            }
+          } catch (_) {}
+        }
+
+        if (verifiedSuccess) {
+          const result = await confirmPaidPayuOrder({
+            safeOrderId,
+            safeTxnid,
+            mihpayid,
+            paidAmount: effectiveAmount || expectedAmountNum,
+            targetOrder,
+            txnDoc,
+            isCodSettlementTxn,
+            fallbackPhone: params.phone || '',
+            fallbackEmail: email,
+            fallbackName: firstname,
+            verificationSource
+          });
+
+          if (wantsJsonResponse) {
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify({ success: true, orderId: result.orderId || safeOrderId, txnid: safeTxnid, verified: true }));
+            return;
           }
-          res.writeHead(302, { 'Location': `/orders.html?orderId=${encodeURIComponent(confirmedOrder.orderId || orderId)}&payment=success` });
+          if (isCodSettlementTxn) {
+            const codSuccessRedirect = (txnDoc && txnDoc.returnTo === 'orders')
+              ? `/orders.html?orderId=${encodeURIComponent(safeOrderId)}&codPaid=1`
+              : `/track/${encodeURIComponent(safeOrderId)}?codPaid=1`;
+            res.writeHead(302, { 'Location': codSuccessRedirect });
+            res.end();
+            return;
+          }
+          res.writeHead(302, { 'Location': `/orders.html?orderId=${encodeURIComponent(result.orderId || safeOrderId)}&payment=success` });
           res.end();
-        } else {
-          if (safeOrderId && safeTxnid) {
-            const failedAt = new Date().toISOString();
-            const failPatches = [
-              nutrolixCore.firestorePatchBothDbs(`payuTransactions/${safeTxnid}`, {
-                paymentStatus: 'PAYMENT_FAILED',
-                failureReason: String(params.error_Message || params.error || 'Payment cancelled or failed').slice(0, 240),
-                updatedAt: failedAt
-              })
-            ];
-            if (!isCodSettlementTxn) {
-              failPatches.push(
-                nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${safeOrderId}`, {
-                  paymentStatus: 'PAYMENT_FAILED',
-                  status: 'Payment Failed',
-                  statusUpdatedAt: failedAt
-                })
-              );
-            }
-            await Promise.all(failPatches);
-            // Only update an old legacy pending record if it was created before
-            // pending payments were moved into their own collection.
-            if (!isCodSettlementTxn && orderIdx >= 0 && String(orders[orderIdx].paymentStatus || '').toUpperCase().includes('PENDING')) {
-              orders[orderIdx].paymentStatus = 'PAYMENT_FAILED';
-              orders[orderIdx].status = 'Payment Failed';
-              orders[orderIdx].statusUpdatedAt = failedAt;
-              safeWriteJson(ordersFile, orders);
-              await nutrolixCore.firestorePatchBothDbs(`orders/${safeOrderId}`, {
+          return;
+        }
+
+        // Genuine failure/cancellation path
+        if (safeOrderId && safeTxnid) {
+          const failedAt = new Date().toISOString();
+          const failReason = String(params.error_Message || params.error || (status === 'success' ? 'Verification mismatch — auto-checking PayU' : 'Payment cancelled or failed')).slice(0, 240);
+          const failPatches = [
+            nutrolixCore.firestorePatchBothDbs(`payuTransactions/${safeTxnid}`, {
+              paymentStatus: 'PAYMENT_FAILED',
+              failureReason: failReason,
+              updatedAt: failedAt
+            })
+          ];
+          if (!isCodSettlementTxn) {
+            failPatches.push(
+              nutrolixCore.firestorePatchBothDbs(`payuPendingOrders/${safeOrderId}`, {
                 paymentStatus: 'PAYMENT_FAILED',
                 status: 'Payment Failed',
                 statusUpdatedAt: failedAt
-              });
-            }
+              })
+            );
           }
-          if (isCodSettlementTxn && safeOrderId) {
-            const fromParam = (txnDoc && txnDoc.returnTo === 'orders') ? '&from=orders' : '';
-            res.writeHead(302, { 'Location': `/pay-cod/${encodeURIComponent(safeOrderId)}?payment=failed&reason=${encodeURIComponent(params.error_Message || 'Payment cancelled or failed')}${fromParam}` });
-          } else {
-            res.writeHead(302, { 'Location': `/cart.html?payment=failed&reason=${encodeURIComponent(params.error_Message || 'Payment cancelled or failed')}` });
-          }
+          await Promise.all(failPatches);
+        }
+
+        if (wantsJsonResponse) {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ success: false, orderId: safeOrderId, txnid: safeTxnid, status: status || 'failed' }));
+          return;
+        }
+        if (isCodSettlementTxn && safeOrderId) {
+          const fromParam = (txnDoc && txnDoc.returnTo === 'orders') ? '&from=orders' : '';
+          res.writeHead(302, { 'Location': `/pay-cod/${encodeURIComponent(safeOrderId)}?payment=failed&reason=${encodeURIComponent(params.error_Message || 'Payment cancelled or failed')}${fromParam}` });
+        } else {
+          const txQuery = safeTxnid ? `&txnid=${encodeURIComponent(safeTxnid)}` : '';
+          const ordQuery = safeOrderId ? `&orderId=${encodeURIComponent(safeOrderId)}` : '';
+          res.writeHead(302, { 'Location': `/cart.html?payment=failed&reason=${encodeURIComponent(params.error_Message || 'Payment cancelled or failed')}${ordQuery}${txQuery}` });
+        }
+        res.end();
+      } catch (err) {
+        if (wantsJsonResponse) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: err.message }));
+        } else {
+          res.writeHead(302, { 'Location': '/cart.html?payment=error' });
           res.end();
         }
+      }
+    };
+
+    if (req.method === 'GET') {
+      await handlePayuCallbackParams(parsedUrl.query || {});
+      return;
+    }
+
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      const querystring = require('querystring');
+      const trimmedBody = String(body || '').trim();
+      let params = {};
+      if (trimmedBody.startsWith('{')) {
+        try { params = JSON.parse(trimmedBody); } catch (_) { params = querystring.parse(body); }
+      } else {
+        params = querystring.parse(body);
+      }
+      await handlePayuCallbackParams(params);
+    });
+    return;
+  }
+
+  // Endpoint 2B: Customer Live Payment Verification & Auto-Recovery (/api/payu/verify-pending)
+  // Called automatically when customer returns from UPI app (GPay/PhonePe/Paytm) or lands on cart/orders
+  if (req.method === 'POST' && reqPath === '/api/payu/verify-pending') {
+    let body = '';
+    req.on('data', chunk => body += chunk);
+    req.on('end', async () => {
+      try {
+        const payload = JSON.parse(body || '{}');
+        const safeOrderId = /^[A-Za-z0-9_-]{1,64}$/.test(String(payload.orderId || '').trim()) ? String(payload.orderId).trim() : '';
+        const safeTxnid = /^[A-Za-z0-9_-]{1,64}$/.test(String(payload.txnid || '').trim()) ? String(payload.txnid).trim() : '';
+        const cleanPhone = payuReconcile.clean10IndianPhone(payload.phone || '');
+
+        if (!safeOrderId && !safeTxnid) {
+          res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, paid: false, error: 'orderId or txnid is required.' }));
+          return;
+        }
+
+        // Fast path: check if order is ALREADY confirmed in orders/
+        if (safeOrderId) {
+          const existingOrd = await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`).catch(() => null);
+          const paySt = String((existingOrd && existingOrd.paymentStatus) || '').toUpperCase();
+          if (existingOrd && paySt.includes('PAID') && !paySt.includes('PENDING') && !paySt.includes('FAIL')) {
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+            res.end(JSON.stringify({
+              success: true,
+              paid: true,
+              alreadyConfirmed: true,
+              orderId: safeOrderId,
+              redirectUrl: `/orders.html?orderId=${encodeURIComponent(safeOrderId)}&payment=success`
+            }));
+            return;
+          }
+        }
+
+        const [txnDoc, pendOrd] = await Promise.all([
+          safeTxnid ? nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${safeTxnid}`).catch(() => null) : Promise.resolve(null),
+          safeOrderId ? nutrolixCore.firestoreGetFirstAvailable(`payuPendingOrders/${safeOrderId}`).catch(() => null) : Promise.resolve(null)
+        ]);
+
+        const resolvedOrderId = safeOrderId || String((txnDoc && txnDoc.orderId) || '').trim();
+        const txnidsToCheck = [];
+        const addTid = (t) => {
+          const s = String(t || '').trim();
+          if (s && /^[A-Za-z0-9_-]{4,64}$/.test(s) && !txnidsToCheck.includes(s)) txnidsToCheck.push(s);
+        };
+        if (safeTxnid) addTid(safeTxnid);
+        if (pendOrd && pendOrd.txnid) addTid(pendOrd.txnid);
+        if (pendOrd && Array.isArray(pendOrd.attemptTxnids)) {
+          for (const t of pendOrd.attemptTxnids) addTid(t);
+        }
+
+        if (!txnidsToCheck.length) {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: true, paid: false, status: 'not_found', orderId: resolvedOrderId }));
+          return;
+        }
+
+        const verifyRes = await payuReconcile.verifyPayuTransactionsFromGateway(txnidsToCheck, {
+          key: PAYU_KEY,
+          salt: PAYU_SALT,
+          paymentUrl: PAYU_PAYMENT_URL,
+          timeoutMs: 9000
+        });
+        if (!verifyRes.ok) {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+          res.end(JSON.stringify({ success: false, paid: false, status: 'gateway_unreachable', error: verifyRes.error }));
+          return;
+        }
+
+        let lastStatus = 'pending';
+        let lastErrorMsg = '';
+        for (const tid of txnidsToCheck) {
+          const gw = verifyRes.transactions[tid];
+          if (!gw) continue;
+          if (gw.isPaid) {
+            const matchedTxnDoc = (tid === safeTxnid && txnDoc)
+              ? txnDoc
+              : await nutrolixCore.firestoreGetFirstAvailable(`payuTransactions/${tid}`).catch(() => null);
+            const finalOrderId = resolvedOrderId || String((matchedTxnDoc && matchedTxnDoc.orderId) || '').trim();
+            if (!finalOrderId) continue;
+            const expectedAmt = Number((matchedTxnDoc && matchedTxnDoc.amount) || (pendOrd && (pendOrd.grandTotal || pendOrd.total || pendOrd.amount)) || 0);
+            if (expectedAmt > 0 && !payuReconcile.isPayuAmountMatch(expectedAmt, gw.amount || gw.netAmountDebit, 1.0)) {
+              continue;
+            }
+            const confirmed = await confirmPaidPayuOrder({
+              safeOrderId: finalOrderId,
+              safeTxnid: tid,
+              mihpayid: gw.mihpayid,
+              paidAmount: gw.amount || gw.netAmountDebit || expectedAmt,
+              targetOrder: pendOrd,
+              txnDoc: matchedTxnDoc,
+              isCodSettlementTxn: Boolean(matchedTxnDoc && matchedTxnDoc.isCodSettlement === true),
+              fallbackPhone: cleanPhone || gw.phone || '',
+              fallbackName: gw.firstname || '',
+              verificationSource: 'payu_customer_auto_verify'
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+            res.end(JSON.stringify({
+              success: true,
+              paid: true,
+              recovered: !confirmed.alreadyConfirmed,
+              orderId: confirmed.orderId || finalOrderId,
+              txnid: tid,
+              redirectUrl: `/orders.html?orderId=${encodeURIComponent(confirmed.orderId || finalOrderId)}&payment=success`
+            }));
+            return;
+          }
+          if (gw.found) {
+            lastStatus = gw.status || lastStatus;
+            lastErrorMsg = gw.errorMessage || lastErrorMsg;
+          }
+        }
+
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({
+          success: true,
+          paid: false,
+          status: lastStatus,
+          errorMessage: lastErrorMsg,
+          orderId: resolvedOrderId
+        }));
       } catch (err) {
-        res.writeHead(302, { 'Location': '/cart.html?payment=error' });
-        res.end();
+        res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({ success: false, paid: false, error: err.message }));
       }
     });
+    return;
+  }
+
+  // Endpoint 2C: Admin PayU Pending Order Reconciliation (/api/admin/reconcile-payu)
+  if (reqPath === '/api/admin/reconcile-payu' && req.method === 'POST') {
+    try {
+      const headerAdminToken = req.headers['x-nutrolix-admin-token'] || '';
+      const authHeader = req.headers['authorization'] || '';
+      let authorizedAdmin = nutrolixCore.verifyAdminSessionToken(headerAdminToken || authHeader);
+      if (!authorizedAdmin && authHeader) {
+        const decodedUser = await nutrolixCore.verifyFirebaseIdToken(authHeader, __dirname);
+        if (decodedUser && decodedUser.uid) {
+          if (decodedUser.email === 'nutrolix.in@gmail.com') {
+            authorizedAdmin = { email: decodedUser.email, role: 'ADMIN' };
+          } else {
+            const adminDoc = await nutrolixCore.firestoreGetFirstAvailable(`admins/${decodedUser.uid}`);
+            if (adminDoc && (adminDoc.role === 'admin' || adminDoc.isAdmin === true)) {
+              authorizedAdmin = { email: decodedUser.email || decodedUser.uid, role: 'ADMIN' };
+            }
+          }
+        }
+      }
+      if (!authorizedAdmin) {
+        res.writeHead(401, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify({ success: false, error: 'Admin authorization required.' }));
+        return;
+      }
+      const summary = await reconcilePendingPayuOrders({ lookbackHours: 72, maxTxnids: 45 });
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify({ success: true, summary }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify({ success: false, error: err.message || 'PayU reconciliation failed.' }));
+    }
     return;
   }
 
@@ -7380,10 +8115,12 @@ const server = http.createServer(async (req, res) => {
         });
         invalidateUsersCache();
 
+        const customerSessionToken = payuReconcile.signCustomerOtpSessionToken(canonicalUid, tokenPhone);
         res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
         res.end(JSON.stringify({
           success: true,
           uid: canonicalUid,
+          customerSessionToken,
           profile: merged.profile,
           addresses: merged.addresses,
           migrationSummary: {
@@ -7493,9 +8230,10 @@ const server = http.createServer(async (req, res) => {
             request.write(data); request.end();
           });
 
+          const reviewerSessionToken = payuReconcile.signCustomerOtpSessionToken(uid, mobile);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({
-            success: true, verified: true, customToken, uid,
+            success: true, verified: true, customToken, customerSessionToken: reviewerSessionToken, uid,
             profile: {
               uid, id: uid, name: 'Google Play Reviewer', phone: mobile,
               verifiedPhone: mobile, whatsappNumber: mobile, phoneVerified: true,
@@ -7587,17 +8325,37 @@ const server = http.createServer(async (req, res) => {
         const customToken = unsigned + '.' + signer.sign(sa.private_key.replace(/\\n/g, '\n'), 'base64url');
 
         // Merge & fetch existing canonical profile + addresses with a tight 650ms cap so OTP verification responds instantaneously
+        const otpVerifiedAt = new Date().toISOString();
+        const customerSessionToken = payuReconcile.signCustomerOtpSessionToken(uid, mobile);
         const fallbackProfile = {
           uid, id: uid, name: 'Nutrolix Customer', phone: mobile, verifiedPhone: mobile, whatsappNumber: mobile,
-          phoneVerified: true, verified: true, authProvider: 'phone', providers: ['phone'], googleLinked: false
+          phoneVerified: true, verified: true, otpVerifiedAt, authProvider: 'phone', providers: ['phone'], googleLinked: false
         };
+        // Persist verified OTP marker to Firestore immediately so server checkout guard ALWAYS recognizes this verified mobile
+        const persistVerifiedPromise = nutrolixCore.firestorePatchBothDbs(`users/${uid}`, {
+          uid,
+          id: uid,
+          phone: mobile,
+          verifiedPhone: mobile,
+          whatsappNumber: mobile,
+          phoneVerified: true,
+          verified: true,
+          otpVerifiedAt,
+          authProvider: 'phone'
+        }).catch(() => null);
         const mergePromise = customerSync.mergeLegacyCustomerAccount({
           canonicalUid: uid,
           phone: mobile
         }).catch(() => null);
-        const merged = await Promise.race([
-          mergePromise,
-          new Promise((resolve) => setTimeout(() => resolve(null), 650))
+        const [merged] = await Promise.all([
+          Promise.race([
+            mergePromise,
+            new Promise((resolve) => setTimeout(() => resolve(null), 650))
+          ]),
+          Promise.race([
+            persistVerifiedPromise,
+            new Promise((resolve) => setTimeout(() => resolve(null), 650))
+          ])
         ]);
 
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -7605,6 +8363,7 @@ const server = http.createServer(async (req, res) => {
           success: true,
           verified: true,
           customToken,
+          customerSessionToken,
           uid,
           profile: (merged && merged.profile) || fallbackProfile,
           addresses: (merged && merged.addresses) || []

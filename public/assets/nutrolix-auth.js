@@ -67,6 +67,8 @@
   function clearCustomerLocalCaches(keepProfile) {
     if (!keepProfile) {
       localStorage.removeItem('nutrolix_user_profile');
+      localStorage.removeItem('nutrolix_customer_session_token');
+      sessionStorage.removeItem('nutrolix_customer_session_token');
     }
     localStorage.removeItem('nutrolix_saved_addresses');
     localStorage.removeItem('nutrolix_customer_orders');
@@ -77,6 +79,38 @@
     localStorage.removeItem('nutrolix_pending_otp_phone');
     sessionStorage.removeItem('nutrolix_shown_notif_ids');
   }
+
+  function saveCustomerSessionToken(token) {
+    const clean = String(token || '').trim();
+    if (!clean) return;
+    try { sessionStorage.setItem('nutrolix_customer_session_token', clean); } catch (_) {}
+    try { localStorage.setItem('nutrolix_customer_session_token', clean); } catch (_) {}
+  }
+
+  window.getNutrolixCustomerToken = function() {
+    try {
+      return String(
+        sessionStorage.getItem('nutrolix_customer_session_token') ||
+        localStorage.getItem('nutrolix_customer_session_token') ||
+        ''
+      ).trim();
+    } catch (_) {
+      return '';
+    }
+  };
+
+  window.getNutrolixCustomerAuthHeaders = async function() {
+    const headers = {};
+    const custToken = window.getNutrolixCustomerToken ? window.getNutrolixCustomerToken() : '';
+    if (custToken) headers['X-Nutrolix-Customer-Token'] = custToken;
+    try {
+      if (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser) {
+        const idToken = await firebase.auth().currentUser.getIdToken().catch(() => '');
+        if (idToken) headers['Authorization'] = 'Bearer ' + idToken;
+      }
+    } catch (_) {}
+    return headers;
+  };
 
   let pendingNativePhoneCallbacks = null;
   let pendingNativeOtpCallbacks = null;
@@ -144,11 +178,9 @@
         (String(existing.uid || '').startsWith('phone_') ? String(existing.uid).slice(6) : '')
       );
       const hasValidSessionMarker = Boolean(
-        existing.authSession === true ||
-        existing.verified === true ||
-        existing.phoneVerified === true ||
-        String(existing.uid || '').startsWith('phone_') ||
-        Boolean(existing.uid && existing.lastLoginAt)
+        existing.authSession === true &&
+        (existing.phoneVerified === true || existing.verified === true) &&
+        String(existing.uid || '').trim().length >= 10
       );
       if (existing && isValidIndian10(phoneDigits) && hasValidSessionMarker) {
         return healAndPersistProfile(existing, existing);
@@ -337,6 +369,7 @@
             if (res.ok) {
               const syncData = await res.json().catch(() => null);
               if (syncData && syncData.success) {
+                if (syncData.customerSessionToken) saveCustomerSessionToken(syncData.customerSessionToken);
                 if (syncData.profile) serverProfile = syncData.profile;
                 if (Array.isArray(syncData.addresses)) serverAddresses = syncData.addresses;
               }
@@ -484,6 +517,7 @@
     }
 
     localStorage.removeItem('nutrolix_pending_otp_phone');
+    if (result.customerSessionToken) saveCustomerSessionToken(result.customerSessionToken);
     const canonicalUid = toCanonicalUid(result.uid || ('phone_' + phone), phone);
     const serverProfile = result.profile && typeof result.profile === 'object' ? result.profile : {};
 

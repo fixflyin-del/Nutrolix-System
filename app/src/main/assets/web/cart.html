@@ -75,9 +75,9 @@
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-messaging-compat.js"></script>
-  <script src="assets/nutrolix-firebase.js"></script>
+  <script src="assets/nutrolix-firebase.js?v=20261215"></script>
   <!-- Shared Nutrolix Auth Script -->
-  <script src="assets/nutrolix-auth.js"></script>
+  <script src="assets/nutrolix-auth.js?v=20261215"></script>
 </head>
 <body class="mobile-safe-bottom flex flex-col min-h-screen">
 
@@ -269,6 +269,27 @@
   <!-- 2. MAIN CONTAINER -->
   <!-- ========================================== -->
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex-1 w-full">
+
+    <!-- PAYU PAYMENT VERIFICATION & AUTO-RECOVERY BANNER -->
+    <div id="payuStatusBanner" class="hidden mb-4 rounded-2xl border p-4 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="flex items-start gap-3 min-w-0">
+        <span id="payuStatusBannerIcon" class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-sm">
+          <i class="fa-solid fa-shield-halved"></i>
+        </span>
+        <div class="min-w-0">
+          <p id="payuStatusBannerTitle" class="text-sm font-black text-slate-900"></p>
+          <p id="payuStatusBannerDesc" class="text-xs text-slate-600 mt-0.5 leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" id="payuStatusRetryCheckBtn" onclick="window.verifyPendingPayuPaymentOnReturn({ manual: true })" class="hidden px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition cursor-pointer">
+          <i class="fa-solid fa-arrows-rotate mr-1"></i>Check Payment Status
+        </button>
+        <button type="button" onclick="document.getElementById('payuStatusBanner')?.classList.add('hidden')" class="px-2.5 py-2 rounded-xl bg-white/80 hover:bg-white text-slate-600 border border-slate-200 text-xs font-bold cursor-pointer" aria-label="Dismiss payment notice">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
 
     <!-- EMPTY CART VIEW -->
     <div id="emptyCartView" class="hidden relative overflow-hidden text-center py-14 bg-white rounded-3xl border border-emerald-100 shadow-sm max-w-lg mx-auto p-8 space-y-4">
@@ -983,24 +1004,32 @@
 
     function getOrCreateCheckoutIdempotencyKey() {
       const sig = getCartSignature();
-      try {
-        const saved = JSON.parse(sessionStorage.getItem('nutrolix_checkout_idem') || 'null');
-        if (saved && saved.sig === sig && saved.key) {
-          return { key: saved.key, orderId: saved.orderId };
-        }
-      } catch (_) {}
+      const nowMs = Date.now();
+      const IDEM_TTL_MS = 30 * 60 * 1000;
+      for (const store of [sessionStorage, localStorage]) {
+        try {
+          const saved = JSON.parse(store.getItem('nutrolix_checkout_idem') || 'null');
+          if (saved && saved.sig === sig && saved.key && saved.orderId && (!saved.ts || (nowMs - Number(saved.ts)) < IDEM_TTL_MS)) {
+            try { sessionStorage.setItem('nutrolix_checkout_idem', JSON.stringify(saved)); } catch (_) {}
+            return { key: saved.key, orderId: saved.orderId };
+          }
+        } catch (_) {}
+      }
       const rand = Math.floor(100000 + Math.random() * 900000);
       const newObj = {
         sig,
-        key: `idem_${Date.now().toString(36)}_${rand}`,
-        orderId: `ORD-${rand}`
+        key: `idem_${nowMs.toString(36)}_${rand}`,
+        orderId: `ORD-${rand}`,
+        ts: nowMs
       };
       try { sessionStorage.setItem('nutrolix_checkout_idem', JSON.stringify(newObj)); } catch (_) {}
+      try { localStorage.setItem('nutrolix_checkout_idem', JSON.stringify(newObj)); } catch (_) {}
       return newObj;
     }
 
     function resetCheckoutIdempotencyKey() {
       try { sessionStorage.removeItem('nutrolix_checkout_idem'); } catch (_) {}
+      try { localStorage.removeItem('nutrolix_checkout_idem'); } catch (_) {}
     }
 
     function parseNonNegativeSetting(val, fallback) {
@@ -2797,6 +2826,12 @@
           state: preserveExistingDefault ? (existing.state || '') : document.getElementById('custState').value.trim(),
           pincode: preserveExistingDefault ? (existing.pincode || '') : document.getElementById('custPincode').value.trim()
         };
+        if (!isAuthed) {
+          delete profile.authSession;
+          delete profile.verified;
+          delete profile.phoneVerified;
+          delete profile.uid;
+        }
         localStorage.setItem('nutrolix_user_profile', JSON.stringify(profile));
       } catch (_) {}
     };
@@ -3244,15 +3279,13 @@
         ? pickValid10(user.verifiedPhone, user.phone, user.whatsappNumber, uidPhone(user))
         : '';
 
-      // Secondary recovery if profile already has verified session flags
+      // Secondary recovery only if profile explicitly has verified OTP session flags
       if ((!user || !verifiedPhone) && profile) {
         const profPhone = pickValid10(profile.verifiedPhone, profile.phone, profile.whatsappNumber, uidPhone(profile));
         const hasSessionFlag = Boolean(
-          profile.authSession === true ||
-          profile.verified === true ||
-          profile.phoneVerified === true ||
-          String(profile.uid || '').startsWith('phone_') ||
-          (profile.uid && profile.lastLoginAt)
+          profile.authSession === true &&
+          (profile.verified === true || profile.phoneVerified === true) &&
+          String(profile.uid || '').trim().length >= 10
         );
         if (profPhone && hasSessionFlag) {
           verifiedPhone = profPhone;
@@ -3610,20 +3643,25 @@
         persistPromise = Promise.allSettled(persistOps);
       }
 
-      // 2. If PayU Online Payment is selected, launch official PayU Gateway (server-persisted pending order)
+      // 2. If PayU Online Payment is selected, launch official PayU Gateway (server-persisted pending order + anti-double-charge check)
       if (paymentMethod.includes('PayU') || paymentMethod.includes('Online')) {
         if (btn) btn.innerHTML = '<i class="fa-solid fa-shield-halved fa-spin text-base mr-2"></i><span>Opening PayU Gateway...</span>';
         try {
           const host = window.NUTROLIX_API_HOST || '';
+          const custAuthHeaders = (typeof window.getNutrolixCustomerAuthHeaders === 'function')
+            ? await window.getNutrolixCustomerAuthHeaders().catch(() => ({}))
+            : {};
+          const custToken = (typeof window.getNutrolixCustomerToken === 'function') ? window.getNutrolixCustomerToken() : '';
           const payuRes = await fetch(host + '/api/payu/initiate', {
             method: 'POST',
             cache: 'no-store',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...custAuthHeaders },
             body: JSON.stringify({
               orderId: generatedOrderId,
               idempotencyKey,
               attemptTs: Date.now(),
               uid: user.uid || '',
+              customerSessionToken: custToken,
               verifiedPhone: verifiedPhone || recipientPhone,
               totalAmount: grandTotal,
               customerName: accountCustomerName,
@@ -3647,11 +3685,50 @@
             })
           });
           const payuData = await payuRes.json().catch(() => ({}));
+          if (payuData && payuData.code === 'OTP_VERIFICATION_REQUIRED') {
+            isExecutingOrderPlacement = false;
+            try {
+              const p = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}');
+              delete p.authSession; delete p.verified; delete p.phoneVerified;
+              localStorage.setItem('nutrolix_user_profile', JSON.stringify(p));
+            } catch (_) {}
+            if (typeof window.checkCartAuthStatus === 'function') window.checkCartAuthStatus();
+            if (typeof window.updateCartPhoneOkButtonState === 'function') window.updateCartPhoneOkButtonState();
+            if (btn) {
+              btn.disabled = false;
+              if (typeof window.updatePaymentMethodUi === 'function') window.updatePaymentMethodUi();
+            }
+            window.openWhatsappAuthModal(verifiedPhone || recipientPhone || '');
+            return;
+          }
+          if (payuRes.ok && payuData && payuData.success && payuData.alreadyPaid) {
+            // Previous payment for this order already succeeded on PayU — block 2nd payment & open confirmed order!
+            try { localStorage.removeItem('nutrolix_pending_payu_txn'); } catch (_) {}
+            resetCheckoutIdempotencyKey();
+            localStorage.removeItem('nutrolix_packaged_cart');
+            localStorage.removeItem('nutrolix_store_cart');
+            cart = [];
+            renderCart();
+            const targetRedirect = payuData.redirectUrl || `orders.html?orderId=${encodeURIComponent(payuData.orderId || generatedOrderId)}&payment=success`;
+            window.location.href = targetRedirect;
+            return;
+          }
           if (payuRes.ok && payuData && payuData.success) {
             const actionUrl = String(payuData.action || '').trim();
             if (!/^https:\/\/(secure|test)\.payu\.in\/_payment/i.test(actionUrl)) {
               throw new Error('Invalid payment gateway URL received.');
             }
+            // Persist pending txnid BEFORE redirecting to PayU/UPI so returning from GPay/PhonePe always auto-verifies & confirms!
+            try {
+              localStorage.setItem('nutrolix_pending_payu_txn', JSON.stringify({
+                orderId: payuData.orderId || generatedOrderId,
+                txnid: payuData.txnid,
+                amount: payuData.amount,
+                phone: verifiedPhone || recipientPhone,
+                ts: Date.now()
+              }));
+            } catch (_) {}
+
             // Remove any leftover PayU form from a prior attempt before submitting the fresh txnid
             document.querySelectorAll('form[data-payu-form="1"]').forEach(el => el.remove());
             const form = document.createElement('form');
@@ -3698,6 +3775,9 @@
                   btn.disabled = false;
                   if (typeof window.updatePaymentMethodUi === 'function') window.updatePaymentMethodUi();
                 }
+                if (typeof window.verifyPendingPayuPaymentOnReturn === 'function') {
+                  window.verifyPendingPayuPaymentOnReturn({ silent: true });
+                }
               }
             }, 12000);
             return;
@@ -3734,9 +3814,12 @@
           confirmedOrder = { ...orderPayload, ...resolvedOrder };
         } else {
           const host = window.NUTROLIX_API_HOST || '';
+          const custAuthHeaders = (typeof window.getNutrolixCustomerAuthHeaders === 'function')
+            ? await window.getNutrolixCustomerAuthHeaders().catch(() => ({}))
+            : {};
           const res = await fetch(host + '/api/nutrition-orders', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...custAuthHeaders },
             body: JSON.stringify(orderPayload)
           });
           const data = await res.json().catch(() => ({}));
@@ -3744,7 +3827,9 @@
             if (data && data.code === 'COD_DISABLED') {
               syncLiveCartConfig();
             }
-            throw new Error((data && data.error) || `Order server error (${res.status})`);
+            const ordErr = new Error((data && data.error) || `Order server error (${res.status})`);
+            ordErr.code = (data && data.code) || '';
+            throw ordErr;
           }
           serverAdminNotified = Boolean(data.adminNotified || data.order.adminNotified);
           confirmedOrder = { ...orderPayload, ...data.order };
@@ -3805,7 +3890,18 @@
         }
       } catch (err) {
         console.error('[Cart] Order confirmation failed:', err);
-        alert('Unable to confirm your order right now: ' + (err.message || 'Server unreachable') + '\n\nYour cart items are preserved. Please check your connection and try again.');
+        if (err && err.code === 'OTP_VERIFICATION_REQUIRED') {
+          try {
+            const p = JSON.parse(localStorage.getItem('nutrolix_user_profile') || '{}');
+            delete p.authSession; delete p.verified; delete p.phoneVerified;
+            localStorage.setItem('nutrolix_user_profile', JSON.stringify(p));
+          } catch (_) {}
+          if (typeof window.checkCartAuthStatus === 'function') window.checkCartAuthStatus();
+          if (typeof window.updateCartPhoneOkButtonState === 'function') window.updateCartPhoneOkButtonState();
+          window.openWhatsappAuthModal(verifiedPhone || recipientPhone || '');
+        } else {
+          alert('Unable to confirm your order right now: ' + (err.message || 'Server unreachable') + '\n\nYour cart items are preserved. Please check your connection and try again.');
+        }
       } finally {
         isExecutingOrderPlacement = false;
         if (btn) {
@@ -3816,6 +3912,141 @@
             btn.innerHTML = '<i class="fa-solid fa-lock text-sm mr-2"></i><span>Confirm &amp; Place Order</span>';
           }
         }
+      }
+    };
+
+    // PayU Pending Payment Auto-Recovery (catches dropped UPI redirects & prevents accidental double payments)
+    let isVerifyingPendingPayu = false;
+    function renderPayuStatusBanner(mode, title, desc, showRetryBtn = false) {
+      const box = document.getElementById('payuStatusBanner');
+      const iconEl = document.getElementById('payuStatusBannerIcon');
+      const titleEl = document.getElementById('payuStatusBannerTitle');
+      const descEl = document.getElementById('payuStatusBannerDesc');
+      const retryBtn = document.getElementById('payuStatusRetryCheckBtn');
+      if (!box || !titleEl || !descEl) return;
+      box.classList.remove('hidden', 'bg-amber-50', 'border-amber-200', 'bg-emerald-50', 'border-emerald-200', 'bg-rose-50', 'border-rose-200');
+      if (iconEl) iconEl.classList.remove('bg-amber-100', 'text-amber-700', 'bg-emerald-100', 'text-emerald-700', 'bg-rose-100', 'text-rose-700');
+      if (mode === 'checking') {
+        box.classList.add('bg-amber-50', 'border-amber-200');
+        if (iconEl) { iconEl.classList.add('bg-amber-100', 'text-amber-700'); iconEl.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i>'; }
+      } else if (mode === 'success') {
+        box.classList.add('bg-emerald-50', 'border-emerald-200');
+        if (iconEl) { iconEl.classList.add('bg-emerald-100', 'text-emerald-700'); iconEl.innerHTML = '<i class="fa-solid fa-circle-check"></i>'; }
+      } else {
+        box.classList.add('bg-rose-50', 'border-rose-200');
+        if (iconEl) { iconEl.classList.add('bg-rose-100', 'text-rose-700'); iconEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>'; }
+      }
+      titleEl.textContent = title;
+      descEl.textContent = desc;
+      if (retryBtn) retryBtn.classList.toggle('hidden', !showRetryBtn);
+    }
+
+    window.verifyPendingPayuPaymentOnReturn = async function(opts = {}) {
+      if (isVerifyingPendingPayu) return;
+      const urlParams = new URLSearchParams(window.location.search || '');
+      const payParam = String(urlParams.get('payment') || '').trim().toLowerCase();
+      const qOrderId = String(urlParams.get('orderId') || '').trim();
+      const qTxnid = String(urlParams.get('txnid') || '').trim();
+      const qReason = String(urlParams.get('reason') || '').trim();
+
+      let stored = null;
+      try {
+        const raw = localStorage.getItem('nutrolix_pending_payu_txn');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          // Only keep recent pending PayU attempts (within 2 hours)
+          if (parsed && parsed.ts && (Date.now() - Number(parsed.ts)) < 2 * 3600 * 1000) {
+            stored = parsed;
+          } else {
+            localStorage.removeItem('nutrolix_pending_payu_txn');
+          }
+        }
+      } catch (_) {}
+
+      const targetOrderId = qOrderId || (stored && stored.orderId) || '';
+      const targetTxnid = qTxnid || (stored && stored.txnid) || '';
+      const targetPhone = (stored && stored.phone) || '';
+
+      if (!targetOrderId && !targetTxnid) {
+        if (payParam === 'failed' || payParam === 'error') {
+          renderPayuStatusBanner(
+            'error',
+            'Online Payment Was Not Completed',
+            qReason ? `${qReason}. Your cart is saved — you can retry safely.` : 'Your payment was cancelled or could not be verified. Your cart is saved — you can retry safely.',
+            false
+          );
+        }
+        return;
+      }
+
+      isVerifyingPendingPayu = true;
+      if (!opts.silent || payParam === 'failed' || payParam === 'error' || opts.manual) {
+        renderPayuStatusBanner(
+          'checking',
+          'Checking Your PayU Payment Status...',
+          'Please wait 2 seconds while we confirm with PayU so you are never charged twice.',
+          false
+        );
+      }
+
+      try {
+        const host = window.NUTROLIX_API_HOST || '';
+        const res = await fetch(host + '/api/payu/verify-pending', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: targetOrderId,
+            txnid: targetTxnid,
+            phone: targetPhone
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data && data.paid === true) {
+          try { localStorage.removeItem('nutrolix_pending_payu_txn'); } catch (_) {}
+          resetCheckoutIdempotencyKey();
+          localStorage.removeItem('nutrolix_packaged_cart');
+          localStorage.removeItem('nutrolix_store_cart');
+          cart = [];
+          renderCart();
+          const finalId = data.orderId || targetOrderId;
+          renderPayuStatusBanner(
+            'success',
+            `Payment Confirmed! Order #${finalId} Placed`,
+            'Redirecting you to your live order tracking now...',
+            false
+          );
+          setTimeout(() => {
+            window.location.href = data.redirectUrl || `orders.html?orderId=${encodeURIComponent(finalId)}&payment=success`;
+          }, 600);
+          return;
+        }
+
+        const gwStatus = String((data && data.status) || '').toLowerCase();
+        if (gwStatus === 'failure' || gwStatus === 'failed' || payParam === 'failed' || payParam === 'error' || opts.manual) {
+          const reasonText = (data && data.errorMessage) || qReason || 'Payment was not completed on PayU';
+          renderPayuStatusBanner(
+            'error',
+            'Payment Not Confirmed Yet',
+            `${reasonText}. If money was deducted from your UPI/bank, wait 10 seconds and tap "Check Payment Status" before paying again.`,
+            true
+          );
+        } else {
+          // Still pending / user pressed back before paying — keep subtle check option available
+          const box = document.getElementById('payuStatusBanner');
+          if (box && opts.silent) box.classList.add('hidden');
+        }
+      } catch (_) {
+        if (payParam === 'failed' || payParam === 'error' || opts.manual) {
+          renderPayuStatusBanner(
+            'error',
+            'Could Not Reach PayU Right Now',
+            'If money was deducted, tap "Check Payment Status" in a few seconds before trying again.',
+            true
+          );
+        }
+      } finally {
+        isVerifyingPendingPayu = false;
       }
     };
 
@@ -3841,6 +4072,7 @@
       refreshCustomerCouponEligibility(true);
       window.checkCartAuthStatus();
       window.autoDetectCheckoutLocation(false);
+      window.verifyPendingPayuPaymentOnReturn({ silent: false });
       ['custPhone', 'cartInlinePhoneInput'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) {
@@ -3858,12 +4090,14 @@
         resetCheckoutSubmittingState();
         syncLiveCartConfig();
         refreshCustomerCouponEligibility(false);
+        window.verifyPendingPayuPaymentOnReturn({ silent: true });
       });
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
           resetCheckoutSubmittingState();
           syncLiveCartConfig();
           refreshCustomerCouponEligibility(false);
+          window.verifyPendingPayuPaymentOnReturn({ silent: true });
         }
       });
       window.addEventListener('focus', () => {

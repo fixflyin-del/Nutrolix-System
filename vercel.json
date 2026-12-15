@@ -4,7 +4,8 @@
   "trailingSlash": false,
   "functions": {
     "api/index.js": {
-      "includeFiles": "public/**"
+      "includeFiles": "public/**",
+      "maxDuration": 30
     }
   },
   "redirects": [
@@ -147,7 +148,7 @@
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Access-Control-Allow-Methods", "value": "GET, POST, OPTIONS, PUT, DELETE" },
-        { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization, X-Nutrolix-Admin-Token, x-gemini-api-key" }
+        { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization, X-Nutrolix-Admin-Token, X-Nutrolix-Customer-Token, x-gemini-api-key" }
       ]
     }
   ]

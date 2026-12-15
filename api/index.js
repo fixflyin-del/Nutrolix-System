@@ -74,11 +74,21 @@ module.exports = (req, res) => {
     effectiveUrl = qs ? `${cleanTargetPath}?${qs}` : cleanTargetPath;
   }
 
-  // If Vercel already consumed the body into req.body and the stream has ended
-  if (req.body !== undefined && (req.readableEnded || req._readableState?.ended)) {
+  // If Vercel already consumed/parsed the body into req.body (e.g. PayU form-urlencoded or JSON POST),
+  // reconstruct a clean Readable stream so server.js req.on('data'/'end') NEVER hangs waiting for consumed data.
+  const hasPreParsedBody = req.body !== undefined && (
+    req.readableEnded ||
+    req._readableState?.ended ||
+    (typeof req.body === 'object' && req.body !== null) ||
+    (typeof req.body === 'string' && req.body.length > 0) ||
+    Buffer.isBuffer(req.body)
+  );
+  if (hasPreParsedBody) {
     const contentType = String((req.headers && (req.headers['content-type'] || req.headers['Content-Type'])) || '').toLowerCase();
     let rawBody;
-    if (typeof req.body === 'object' && req.body !== null) {
+    if (Buffer.isBuffer(req.body)) {
+      rawBody = req.body.toString('utf8');
+    } else if (typeof req.body === 'object' && req.body !== null) {
       if (contentType.includes('application/x-www-form-urlencoded')) {
         const sp = new URLSearchParams();
         for (const [k, v] of Object.entries(req.body)) {

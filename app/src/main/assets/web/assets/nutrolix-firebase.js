@@ -110,14 +110,21 @@
       let apiOrder = null;
       if (!skipApi) {
         const host = window.NUTROLIX_API_HOST || '';
+        const authHeaders = (typeof window.getNutrolixCustomerAuthHeaders === 'function')
+          ? await window.getNutrolixCustomerAuthHeaders().catch(() => ({}))
+          : {};
+        const custToken = (typeof window.getNutrolixCustomerToken === 'function') ? window.getNutrolixCustomerToken() : '';
+        const apiBody = custToken ? { ...cleanOrder, customerSessionToken: custToken } : cleanOrder;
         const resp = await fetch(host + '/api/nutrition-orders', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(cleanOrder)
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
+          body: JSON.stringify(apiBody)
         });
         const respJson = await resp.json().catch(() => ({}));
         if (!resp.ok || respJson.success !== true) {
-          throw new Error(respJson.error || 'Unable to confirm order on server. Please retry.');
+          const apiErr = new Error(respJson.error || 'Unable to confirm order on server. Please retry.');
+          apiErr.code = respJson.code || '';
+          throw apiErr;
         }
         apiOrder = respJson.order || cleanOrder;
       }
