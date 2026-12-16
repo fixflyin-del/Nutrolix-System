@@ -15,11 +15,15 @@
   "payuIsLive": true,
   "codEnabled": true,
   "codChargePercent": 5,
+  "healthyFoodTimingEnabled": true,
+  "healthyFoodOpenTime": "09:00",
+  "healthyFoodCloseTime": "23:00",
+  "healthyFoodClosedMessage": "",
   "cloudinaryCloudName": "muy6zdcd",
   "cloudinaryPreset": "ml_default",
   "cloudinaryApiKey": "",
   "cloudinaryApiSecret": "",
   "announcementText": "Live Test Banner!",
   "freeDeliveryMin": 599,
-  "updatedAt": "2026-11-20T18:16:59.311Z"
+  "updatedAt": "2026-12-15T22:30:00.000Z"
 }

@@ -68,14 +68,14 @@ fun AdminDashboardScreen(
   val context = LocalContext.current
   val acknowledgedOrderIds = remember { mutableStateListOf<String>() }
 
-  // Immediately silence any incoming alarm sound as soon as the Admin Dashboard screen is open
+  // Immediately silence any incoming alarm sound locally when Admin Dashboard screen opens
   LaunchedEffect(Unit) {
-    com.example.util.OrderAlarmPlayer.stopOrderAlarm()
+    com.example.util.OrderAlarmPlayer.stopOrderAlarm(context, notifyUi = false)
   }
 
   DisposableEffect(Unit) {
     onDispose {
-      com.example.util.OrderAlarmPlayer.stopOrderAlarm()
+      com.example.util.OrderAlarmPlayer.stopOrderAlarm(context, notifyUi = false)
     }
   }
 
@@ -508,7 +508,9 @@ fun AdminDashboardScreen(
                   Button(
                     onClick = {
                       orders.forEach { acknowledgedOrderIds.add(it.id) }
-                      com.example.util.OrderAlarmPlayer.stopOrderAlarm()
+                      com.example.util.OrderAlarmPlayer.stopOrderAlarm(context, notifyUi = true)
+                      com.example.util.OrderNotificationHelper.cancelAllAdminOrderNotifications(context)
+                      com.example.util.OrderAlarmPlayer.broadcastSilenceToAllAdminDevices(context, orders.firstOrNull()?.id.orEmpty(), "dashboard_silence_tap")
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = NutrolixDarkGreen),
                     shape = RoundedCornerShape(8.dp),
@@ -802,7 +804,9 @@ fun AdminDashboardScreen(
                         Button(
                           onClick = {
                             acknowledgedOrderIds.add(order.id)
-                            com.example.util.OrderAlarmPlayer.stopOrderAlarm()
+                            com.example.util.OrderAlarmPlayer.stopOrderAlarm(context, notifyUi = true)
+                            com.example.util.OrderNotificationHelper.cancelAllAdminOrderNotifications(context)
+                            com.example.util.OrderAlarmPlayer.broadcastSilenceToAllAdminDevices(context, order.id, "dashboard_accept_order")
                             onUpdateOrderStatus(order.id, OrderStatus.PREPARING)
                             sendCustomerStatusWhatsApp(context, order, OrderStatus.PREPARING)
                           },
@@ -886,7 +890,9 @@ fun AdminDashboardScreen(
                       OutlinedButton(
                         onClick = {
                           acknowledgedOrderIds.add(order.id)
-                          com.example.util.OrderAlarmPlayer.stopOrderAlarm()
+                          com.example.util.OrderAlarmPlayer.stopOrderAlarm(context, notifyUi = true)
+                          com.example.util.OrderNotificationHelper.cancelAllAdminOrderNotifications(context)
+                          com.example.util.OrderAlarmPlayer.broadcastSilenceToAllAdminDevices(context, order.id, "dashboard_cancel_order")
                           onUpdateOrderStatus(order.id, OrderStatus.CANCELLED)
                         },
                         shape = RoundedCornerShape(8.dp),

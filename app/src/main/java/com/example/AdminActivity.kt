@@ -4,8 +4,10 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlarmManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -39,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import com.example.service.AdminOrderBackgroundService
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.OrderAlarmPlayer
@@ -204,11 +207,39 @@ fun NutrolixAdminWebViewApp(
   var lastBackPressTime by remember { mutableLongStateOf(0L) }
   var isAlarmRinging by remember { mutableStateOf(OrderAlarmPlayer.isRinging()) }
 
-  // Poll native alarm state while AdminActivity is visible so user sees instant Silence button if triggered
+  // Poll native alarm state & listen for instant local/remote silence broadcasts
   LaunchedEffect(Unit) {
+    var wasRinging = OrderAlarmPlayer.isRinging()
     while (true) {
-      isAlarmRinging = OrderAlarmPlayer.isRinging()
-      delay(400L)
+      val nowRinging = OrderAlarmPlayer.isRinging()
+      if (wasRinging && !nowRinging) {
+        webViewInstance?.evaluateJavascript(
+          "try { if (typeof window.acknowledgeActiveAlarm === 'function') window.acknowledgeActiveAlarm('', { fromRemote: true }); } catch(e) {}",
+          null
+        )
+      }
+      wasRinging = nowRinging
+      isAlarmRinging = nowRinging
+      delay(350L)
+    }
+  }
+
+  DisposableEffect(context) {
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(ctx: Context?, intent: Intent?) {
+        isAlarmRinging = false
+        webViewInstance?.evaluateJavascript(
+          "try { if (typeof window.acknowledgeActiveAlarm === 'function') window.acknowledgeActiveAlarm('', { fromRemote: true }); } catch(e) {}",
+          null
+        )
+      }
+    }
+    val filter = IntentFilter(OrderAlarmPlayer.ACTION_ALARM_SILENCED_LOCALLY)
+    try {
+      ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    } catch (_: Exception) {}
+    onDispose {
+      try { context.unregisterReceiver(receiver) } catch (_: Exception) {}
     }
   }
 
@@ -331,14 +362,25 @@ fun NutrolixAdminWebViewApp(
                 @JavascriptInterface
                 fun stopAlarm() {
                   val orderId = OrderAlarmPlayer.getCurrentOrderId()
-                  OrderAlarmPlayer.stopOrderAlarm(ctx)
+                  OrderAlarmPlayer.stopOrderAlarm(ctx, notifyUi = true)
                   OrderNotificationHelper.cancelAllAdminOrderNotifications(ctx)
                   OrderAlarmPlayer.broadcastSilenceToAllAdminDevices(ctx, orderId, "webview_bridge_stop")
                 }
 
                 @JavascriptInterface
+                fun stopAlarmFromRemote() {
+                  OrderAlarmPlayer.stopOrderAlarm(ctx, notifyUi = true)
+                  OrderNotificationHelper.cancelAllAdminOrderNotifications(ctx)
+                }
+
+                @JavascriptInterface
                 fun playAlarm() {
                   OrderAlarmPlayer.playOrderAlarm(ctx)
+                }
+
+                @JavascriptInterface
+                fun playAlarmForOrder(orderId: String, orderTimeMs: Long) {
+                  OrderAlarmPlayer.playOrderAlarm(ctx, orderId, orderTimeMs)
                 }
 
                 @JavascriptInterface

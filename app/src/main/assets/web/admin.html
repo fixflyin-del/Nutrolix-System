@@ -812,6 +812,73 @@
             </div>
           </div>
 
+          <!-- Section 2B: Healthy Food Store Open-Close Timing (Only Healthy Food Store) -->
+          <div id="healthyFoodTimingSettingsCard" class="bg-white border border-amber-200 rounded-3xl p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-amber-100">
+              <div class="flex items-center space-x-2.5">
+                <div class="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-black text-sm shrink-0">
+                  <i class="fa-solid fa-clock"></i>
+                </div>
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="text-sm font-black text-slate-900">Healthy Food Store Open–Close Timing</h3>
+                    <span id="settingHealthyFoodTimingBadge" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">9:00 AM – 11:00 PM IST</span>
+                  </div>
+                  <p class="text-[11px] text-slate-500">Strictly applies to <strong>Healthy Food / Cloud Kitchen Store</strong> only. Packaged Wellness Products remain open 24×7.</p>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="window.resetHealthyFoodTimingDefault()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black transition cursor-pointer">
+                  Reset 9 AM – 11 PM
+                </button>
+                <button type="button" onclick="window.saveAllStoreSettings()" class="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black shadow-sm transition active:scale-95 flex items-center gap-1.5 cursor-pointer">
+                  <i class="fa-solid fa-cloud-arrow-up"></i>
+                  <span>Save Timing</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80">
+              <div>
+                <h4 class="text-xs font-black text-slate-900">Enforce Daily Opening &amp; Closing Schedule (IST)</h4>
+                <p class="text-[11px] text-slate-600">When ON, customers can order Healthy Food only between Open Time and Close Time. Packaged Products are never affected.</p>
+              </div>
+              <label class="inline-flex items-center space-x-2.5 cursor-pointer select-none shrink-0 self-end sm:self-center">
+                <span class="text-xs font-extrabold text-slate-700">Timing Schedule</span>
+                <span class="relative inline-flex items-center">
+                  <input type="checkbox" id="settingHealthyFoodTimingEnabled" checked onchange="window.updateHealthyFoodTimingPreview()" class="sr-only peer">
+                  <span class="w-11 h-6 bg-slate-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-amber-400 rounded-full peer peer-checked:bg-emerald-600 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:shadow after:transition-all peer-checked:after:translate-x-5"></span>
+                </span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="settingHealthyFoodOpenTime" class="block text-xs font-bold text-slate-700 mb-1">
+                  Healthy Food Open Time (IST) *
+                </label>
+                <input type="time" id="settingHealthyFoodOpenTime" value="09:00" oninput="window.updateHealthyFoodTimingPreview()" onchange="window.updateHealthyFoodTimingPreview()" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-black text-slate-900 focus:outline-none focus:border-amber-500">
+                <span class="text-[10px] text-slate-400 mt-0.5 block">Default: 09:00 AM IST</span>
+              </div>
+
+              <div>
+                <label for="settingHealthyFoodCloseTime" class="block text-xs font-bold text-slate-700 mb-1">
+                  Healthy Food Close Time (IST) *
+                </label>
+                <input type="time" id="settingHealthyFoodCloseTime" value="23:00" oninput="window.updateHealthyFoodTimingPreview()" onchange="window.updateHealthyFoodTimingPreview()" class="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-black text-slate-900 focus:outline-none focus:border-amber-500">
+                <span class="text-[10px] text-slate-400 mt-0.5 block">Default: 11:00 PM IST (23:00)</span>
+              </div>
+            </div>
+
+            <div class="bg-amber-50/80 border border-amber-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-amber-950">
+              <span class="flex items-center gap-1.5">
+                <i class="fa-solid fa-bowl-food text-amber-600"></i>
+                <span id="healthyFoodTimingPreviewText">Healthy Food Store accepts orders daily from 9:00 AM to 11:00 PM IST • Packaged Products open 24×7</span>
+              </span>
+              <span class="text-[10px] font-black uppercase tracking-wide px-2 py-0.5 rounded-full bg-white text-amber-800 border border-amber-200">Healthy Food Only</span>
+            </div>
+          </div>
+
           <!-- Section 3: Manage Discount Coupons (Point 4) -->
           <div class="bg-white border border-slate-200 rounded-3xl p-5 shadow-sm space-y-4">
             <div class="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -1989,6 +2056,10 @@
             <p class="text-xs text-slate-500">Manage high-protein bowls, keto dishes, thalis, macros, and prices. Strictly single meal photo.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button type="button" onclick="window.switchTab('settings'); setTimeout(() => document.getElementById('healthyFoodTimingSettingsCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);" id="foodTabTimingStatusPill" class="px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-extrabold text-xs border border-amber-300 shadow-xs transition flex items-center space-x-1.5 cursor-pointer">
+              <i class="fa-solid fa-clock text-amber-600"></i>
+              <span>9:00 AM – 11:00 PM IST • Edit Timing</span>
+            </button>
             <button onclick="window.openManageCategoriesModal()" class="px-3.5 py-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-extrabold text-xs border border-teal-300 shadow-xs transition flex items-center space-x-1.5">
               <i class="fa-solid fa-tags text-teal-600"></i>
               <span>Manage Categories</span>
@@ -4446,11 +4517,79 @@
       } catch (_) {}
     };
 
-    window.playNativeOrderAlarm = function(order) {
-      const hasNativeBridge = !!(window.NutrolixAdminNativeBridge && typeof window.NutrolixAdminNativeBridge.playAlarm === "function");
+    window._activeRingingOrderId = window._activeRingingOrderId || '';
+    window._lastSilenceBroadcastMs = 0;
+    window._lastRemoteSilencedAt = 0;
+    window._remoteSilencedOrderIds = new Set();
 
-      // 1. Android Native Bridge for wake lock and single custom Order Chime (no mobile ringtone)
-      if (hasNativeBridge) {
+    window.applyRemoteSilenceSnapshot = function(data) {
+      if (!data || typeof data !== 'object') return false;
+      const remoteAt = Number(data.lastSilencedAt || data.silencedAt || 0) || 0;
+      const rawIds = Array.isArray(data.silencedOrderIds)
+        ? data.silencedOrderIds
+        : (typeof data.silencedOrderIds === 'string' ? data.silencedOrderIds.split(',') : []);
+      rawIds.map(s => String(s || '').trim()).filter(Boolean).forEach(oid => {
+        window._remoteSilencedOrderIds.add(oid);
+        window.acknowledgedOrderIds.add(oid);
+        window.knownAdminOrderIds.add(oid);
+      });
+      const activeOid = String(window._activeRingingOrderId || '').trim();
+      const activeWasSilenced = Boolean(activeOid && window._remoteSilencedOrderIds.has(activeOid));
+      if (remoteAt > (window._lastRemoteSilencedAt || 0) || activeWasSilenced) {
+        if (remoteAt > (window._lastRemoteSilencedAt || 0)) {
+          window._lastRemoteSilencedAt = remoteAt;
+        }
+        window.acknowledgeActiveAlarm(activeOid || '', { fromRemote: true });
+        return true;
+      }
+      return false;
+    };
+
+    window.stopActiveRingSilencePoller = function() {
+      if (window._activeRingSilencePollTimer) {
+        clearInterval(window._activeRingSilencePollTimer);
+        window._activeRingSilencePollTimer = null;
+      }
+    };
+
+    window.startActiveRingSilencePoller = function() {
+      if (window._activeRingSilencePollTimer) return;
+      const pollOnce = async () => {
+        const banner = document.getElementById('newOrderAlertBanner');
+        const isWebBannerOpen = Boolean(banner && !banner.classList.contains('hidden'));
+        if (!ringInterval && !isWebBannerOpen && !window._activeRingingOrderId) {
+          window.stopActiveRingSilencePoller();
+          return;
+        }
+        try {
+          const host = window.NUTROLIX_API_HOST || '';
+          const res = await fetch(host + '/api/admin/ring-silence-status?_t=' + Date.now(), { cache: 'no-store' });
+          if (res && res.ok) {
+            const payload = await res.json().catch(() => null);
+            if (payload) window.applyRemoteSilenceSnapshot(payload);
+          }
+        } catch (_) {}
+      };
+      window._activeRingSilencePollTimer = setInterval(pollOnce, 2500);
+    };
+
+    window.playNativeOrderAlarm = function(order) {
+      const orderNum = String((order && (order.orderId || order.id)) || '').trim();
+      if (orderNum && (window._remoteSilencedOrderIds.has(orderNum) || window.acknowledgedOrderIds.has(orderNum))) {
+        return;
+      }
+      if (orderNum) {
+        window._activeRingingOrderId = orderNum;
+      }
+      const orderTsMs = Number((order && (order.timestampMs || order.orderTimeMillis || order.timestamp)) || Date.now());
+
+      const hasNativePlayForOrder = !!(window.NutrolixAdminNativeBridge && typeof window.NutrolixAdminNativeBridge.playAlarmForOrder === "function");
+      const hasNativeBridge = hasNativePlayForOrder || !!(window.NutrolixAdminNativeBridge && typeof window.NutrolixAdminNativeBridge.playAlarm === "function");
+
+      // 1. Android Native Bridge for wake lock and single custom Order Chime (passes orderId + timestamp for remote silence sync)
+      if (hasNativePlayForOrder) {
+        try { window.NutrolixAdminNativeBridge.playAlarmForOrder(orderNum, orderTsMs); } catch (_) {}
+      } else if (hasNativeBridge) {
         try { window.NutrolixAdminNativeBridge.playAlarm(); } catch (_) {}
       }
 
@@ -4458,12 +4597,12 @@
       const banner = document.getElementById('newOrderAlertBanner');
       if (banner) {
         if (order) {
-          const orderNum = order.orderId || order.id || 'LIVE';
+          const displayNum = orderNum || 'LIVE';
           const cust = (order.customer && order.customer.name) ? order.customer.name : 'Customer';
           const amt = order.grandTotal || order.total || '';
           const titleEl = document.getElementById('alertBannerTitle');
           const subEl = document.getElementById('alertBannerSubtitle');
-          if (titleEl) titleEl.innerText = `🚨 NEW ORDER RECEIVED! #${orderNum}`;
+          if (titleEl) titleEl.innerText = `🚨 NEW ORDER RECEIVED! #${displayNum}`;
           if (subEl) subEl.innerText = `${cust} placed order for ₹${amt} • Review and accept now!`;
         }
         banner.classList.remove('hidden');
@@ -4477,6 +4616,8 @@
           new Notification(nTitle, { body: nBody, icon: 'assets/nutrolix-logo.png' });
         } catch (_) {}
       }
+
+      window.startActiveRingSilencePoller();
 
       if (!soundAlertEnabled) return;
 
@@ -4507,23 +4648,27 @@
       }, 1800);
     };
 
-    window._lastSilenceBroadcastMs = 0;
-    window._lastRemoteSilencedAt = 0;
-    window._remoteSilencedOrderIds = new Set();
-
     window.broadcastAdminRingSilence = function(orderId = '', reason = 'admin_web_ack') {
       const now = Date.now();
-      if (now - (window._lastSilenceBroadcastMs || 0) < 1200) return;
+      const targetId = String(orderId || window._activeRingingOrderId || '').trim() ||
+        ((window.packagedOrders && window.packagedOrders[0] && (window.packagedOrders[0].orderId || window.packagedOrders[0].id)) || '');
+      if (targetId && now - (window._lastSilenceBroadcastMs || 0) < 800 && window._lastSilenceBroadcastId === targetId) return;
       window._lastSilenceBroadcastMs = now;
+      window._lastSilenceBroadcastId = targetId;
       try {
         const host = window.NUTROLIX_API_HOST || '';
-        const targetId = String(orderId || '').trim() ||
-          ((window.packagedOrders && window.packagedOrders[0] && (window.packagedOrders[0].orderId || window.packagedOrders[0].id)) || '');
         fetch(host + '/api/admin/silence-order-ring', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orderId: targetId, reason })
-        }).catch(() => {});
+        })
+          .then(r => r && r.ok ? r.json().catch(() => null) : null)
+          .then(d => {
+            if (d && Number(d.silencedAt || 0) > (window._lastRemoteSilencedAt || 0)) {
+              window._lastRemoteSilencedAt = Number(d.silencedAt);
+            }
+          })
+          .catch(() => {});
       } catch (_) {}
     };
 
@@ -4533,15 +4678,28 @@
         clearInterval(ringInterval);
         ringInterval = null;
       }
+      window.stopActiveRingSilencePoller();
       const fromRemote = Boolean(opts && opts.fromRemote);
-      if (window.NutrolixAdminNativeBridge && typeof window.NutrolixAdminNativeBridge.stopAlarm === "function") {
+      const targetOrderId = String(orderId || window._activeRingingOrderId || '').trim();
+      if (targetOrderId) {
+        window.acknowledgedOrderIds.add(targetOrderId);
+        if (fromRemote) window._remoteSilencedOrderIds.add(targetOrderId);
+      }
+      window._activeRingingOrderId = '';
+      if (fromRemote) {
+        if (window.NutrolixAdminNativeBridge && typeof window.NutrolixAdminNativeBridge.stopAlarmFromRemote === "function") {
+          try { window.NutrolixAdminNativeBridge.stopAlarmFromRemote(); } catch (_) {}
+        } else if (window.NutrolixAdminNativeBridge && typeof window.NutrolixAdminNativeBridge.stopAlarm === "function") {
+          try { window.NutrolixAdminNativeBridge.stopAlarm(); } catch (_) {}
+        }
+      } else if (window.NutrolixAdminNativeBridge && typeof window.NutrolixAdminNativeBridge.stopAlarm === "function") {
         try { window.NutrolixAdminNativeBridge.stopAlarm(); } catch (_) {}
       }
       (window.packagedOrders || []).forEach(o => window.acknowledgedOrderIds.add(o.id));
       const banner = document.getElementById('newOrderAlertBanner');
       if (banner) banner.classList.add('hidden');
       if (!fromRemote) {
-        window.broadcastAdminRingSilence(orderId, 'admin_panel_ack');
+        window.broadcastAdminRingSilence(targetOrderId, (opts && opts.reason) || 'admin_panel_ack');
       }
     };
 
@@ -4794,7 +4952,7 @@
       // Merge locally without triggering redundant /api/users Firestore scans on every order tick
       if (typeof window.mergeAndRenderUsers === 'function') window.mergeAndRenderUsers();
 
-      if (newlyArrivedOrder) {
+      if (newlyArrivedOrder && !window._remoteSilencedOrderIds.has(newlyArrivedOrder.id) && !window.acknowledgedOrderIds.has(newlyArrivedOrder.id)) {
         console.log('🚨 NEW LIVE ORDER DETECTED:', newlyArrivedOrder.id);
         window.playNativeOrderAlarm(newlyArrivedOrder);
       }
@@ -4903,21 +5061,10 @@
             if (!res || !res.ok) return;
             const remoteSilencedAt = Number(res.headers.get('X-Nutrolix-Silenced-At') || 0) || 0;
             const remoteSilencedOrdersRaw = String(res.headers.get('X-Nutrolix-Silenced-Orders') || '').trim();
-            if (remoteSilencedOrdersRaw) {
-              remoteSilencedOrdersRaw.split(',').map(s => s.trim()).filter(Boolean).forEach(oid => {
-                window._remoteSilencedOrderIds.add(oid);
-                window.acknowledgedOrderIds.add(oid);
-                window.knownAdminOrderIds.add(oid);
-              });
-            }
-            if (remoteSilencedAt > (window._lastRemoteSilencedAt || 0)) {
-              window._lastRemoteSilencedAt = remoteSilencedAt;
-              const banner = document.getElementById('newOrderAlertBanner');
-              const isWebBannerOpen = Boolean(banner && !banner.classList.contains('hidden'));
-              if (ringInterval || isWebBannerOpen) {
-                window.acknowledgeActiveAlarm('', { fromRemote: true });
-              }
-            }
+            window.applyRemoteSilenceSnapshot({
+              lastSilencedAt: remoteSilencedAt,
+              silencedOrderIds: remoteSilencedOrdersRaw
+            });
             const compact = await res.json();
             if (!Array.isArray(compact)) return;
 
@@ -5317,7 +5464,7 @@
         if (window.knownAdminOrderIds) window.knownAdminOrderIds.delete(orderId);
         if (typeof acknowledgedOrderIds !== 'undefined') acknowledgedOrderIds.add(orderId);
         if (typeof window.acknowledgeActiveAlarm === 'function') {
-          try { window.acknowledgeActiveAlarm(); } catch (_) {}
+          try { window.acknowledgeActiveAlarm(orderId, { reason: 'order_deleted' }); } catch (_) {}
         }
 
         // Clean local browser caches
@@ -6079,7 +6226,7 @@
 
     window.callOrderStatusEndpoint = async function(orderId, status, courierName = '', trackingNumber = '', extraOpts = {}) {
       if (typeof window.acknowledgeActiveAlarm === 'function') {
-        try { window.acknowledgeActiveAlarm(); } catch (_) {}
+        try { window.acknowledgeActiveAlarm(orderId, { reason: 'order_status_' + String(status || 'updated').toLowerCase().replace(/[^a-z0-9]+/g, '_') }); } catch (_) {}
       }
       const codPaymentMode = String((extraOpts && extraOpts.codPaymentMode) || '').trim();
       const codPaymentLink = String((extraOpts && extraOpts.codPaymentLink) || '').trim();
@@ -9162,6 +9309,10 @@
       storeName: "Nutrolix",
       tagline: "Nutrition That Works",
       isOpen: true,
+      healthyFoodTimingEnabled: true,
+      healthyFoodOpenTime: "09:00",
+      healthyFoodCloseTime: "23:00",
+      healthyFoodClosedMessage: "",
       deliveryFee: 49,
       maharashtraDeliveryFee: 49,
       allIndiaDeliveryFee: 49,
@@ -9391,6 +9542,19 @@
         window.updateDeliveryChargePreview();
       }
 
+      const hfEnabled = window.storeSettings.healthyFoodTimingEnabled !== false;
+      const hfOpen = normalizeAdminClockHHMM(window.storeSettings.healthyFoodOpenTime, "09:00");
+      const hfClose = normalizeAdminClockHHMM(window.storeSettings.healthyFoodCloseTime, "23:00");
+      const hfToggle = document.getElementById("settingHealthyFoodTimingEnabled");
+      if (hfToggle) hfToggle.checked = hfEnabled;
+      const hfOpenEl = document.getElementById("settingHealthyFoodOpenTime");
+      if (hfOpenEl) hfOpenEl.value = hfOpen;
+      const hfCloseEl = document.getElementById("settingHealthyFoodCloseTime");
+      if (hfCloseEl) hfCloseEl.value = hfClose;
+      if (typeof window.updateHealthyFoodTimingPreview === "function") {
+        window.updateHealthyFoodTimingPreview();
+      }
+
       const taxEl = document.getElementById("settingTaxPercent");
       if (taxEl) taxEl.value = window.storeSettings.taxPercent || 5.0;
 
@@ -9551,6 +9715,103 @@
       }
     };
 
+    function normalizeAdminClockHHMM(raw, fallback) {
+      const m = String(raw || "").trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return fallback;
+      const hh = Number(m[1]);
+      const mm = Number(m[2]);
+      if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+        return fallback;
+      }
+      return String(hh).padStart(2, "0") + ":" + String(mm).padStart(2, "0");
+    }
+
+    function formatAdminClock12h(hhmm) {
+      const clean = normalizeAdminClockHHMM(hhmm, "09:00");
+      const parts = clean.split(":");
+      const hh = Number(parts[0]);
+      const mm = Number(parts[1]);
+      const period = hh >= 12 ? "PM" : "AM";
+      const h12 = (hh % 12) === 0 ? 12 : (hh % 12);
+      return `${h12}:${String(mm).padStart(2, "0")} ${period}`;
+    }
+
+    function evaluateAdminHealthyFoodTiming(enabled, openHHMM, closeHHMM) {
+      const openTime = normalizeAdminClockHHMM(openHHMM, "09:00");
+      const closeTime = normalizeAdminClockHHMM(closeHHMM, "23:00");
+      const openLabel = formatAdminClock12h(openTime);
+      const closeLabel = formatAdminClock12h(closeTime);
+      const istDate = new Date(Date.now() + (330 * 60 * 1000));
+      const istMins = (istDate.getUTCHours() * 60) + istDate.getUTCMinutes();
+      const oh = Number(openTime.split(":")[0]);
+      const om = Number(openTime.split(":")[1]);
+      const ch = Number(closeTime.split(":")[0]);
+      const cm = Number(closeTime.split(":")[1]);
+      const openMins = (oh * 60) + om;
+      const closeMins = (ch * 60) + cm;
+      let isOpenNow = true;
+      if (enabled && openMins !== closeMins) {
+        isOpenNow = openMins < closeMins
+          ? (istMins >= openMins && istMins < closeMins)
+          : (istMins >= openMins || istMins < closeMins);
+      }
+      return { enabled, openTime, closeTime, openLabel, closeLabel, isOpenNow };
+    }
+
+    window.updateHealthyFoodTimingPreview = function() {
+      const toggle = document.getElementById("settingHealthyFoodTimingEnabled");
+      const enabled = toggle ? Boolean(toggle.checked) : (window.storeSettings.healthyFoodTimingEnabled !== false);
+      const openEl = document.getElementById("settingHealthyFoodOpenTime");
+      const closeEl = document.getElementById("settingHealthyFoodCloseTime");
+      const openVal = normalizeAdminClockHHMM(openEl ? openEl.value : window.storeSettings.healthyFoodOpenTime, "09:00");
+      const closeVal = normalizeAdminClockHHMM(closeEl ? closeEl.value : window.storeSettings.healthyFoodCloseTime, "23:00");
+      if (openEl) openEl.disabled = !enabled;
+      if (closeEl) closeEl.disabled = !enabled;
+
+      const st = evaluateAdminHealthyFoodTiming(enabled, openVal, closeVal);
+      const badge = document.getElementById("settingHealthyFoodTimingBadge");
+      const previewTxt = document.getElementById("healthyFoodTimingPreviewText");
+      const foodTabPill = document.getElementById("foodTabTimingStatusPill");
+
+      if (!enabled) {
+        if (badge) {
+          badge.textContent = "Schedule OFF • Open 24×7";
+          badge.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200";
+        }
+        if (previewTxt) {
+          previewTxt.textContent = "Schedule OFF — Healthy Food Store & Packaged Products are both accepting orders 24×7.";
+        }
+        if (foodTabPill) {
+          foodTabPill.innerHTML = `<i class="fa-solid fa-clock text-emerald-600"></i><span>Open 24×7 • Edit Timing</span>`;
+        }
+        return;
+      }
+
+      const windowStr = `${st.openLabel} – ${st.closeLabel} IST`;
+      if (badge) {
+        badge.textContent = `${st.isOpenNow ? "OPEN NOW" : "CLOSED NOW"} • ${windowStr}`;
+        badge.className = st.isOpenNow
+          ? "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200"
+          : "text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200";
+      }
+      if (previewTxt) {
+        previewTxt.textContent = `Healthy Food Store accepts orders daily from ${st.openLabel} to ${st.closeLabel} IST (${st.isOpenNow ? "Currently OPEN" : "Currently CLOSED"}) • Packaged Products open 24×7`;
+      }
+      if (foodTabPill) {
+        foodTabPill.innerHTML = `<i class="fa-solid fa-clock ${st.isOpenNow ? "text-emerald-600" : "text-rose-600"}"></i><span>${windowStr} • Edit Timing</span>`;
+      }
+    };
+
+    window.resetHealthyFoodTimingDefault = function() {
+      const toggle = document.getElementById("settingHealthyFoodTimingEnabled");
+      const openEl = document.getElementById("settingHealthyFoodOpenTime");
+      const closeEl = document.getElementById("settingHealthyFoodCloseTime");
+      if (toggle) toggle.checked = true;
+      if (openEl) openEl.value = "09:00";
+      if (closeEl) closeEl.value = "23:00";
+      window.updateHealthyFoodTimingPreview();
+    };
+
     // Save All Store Settings (Point 5) - Works 100% on Click & syncs live to Firestore
     window.saveAllStoreSettings = async function(silent = false) {
       const parseNonNeg = (rawVal, fallback) => {
@@ -9574,6 +9835,16 @@
       const freeDeliveryAbove = parseNonNeg(
         (document.getElementById("settingFreeThreshold") || document.getElementById("settingFreeDeliveryAbove"))?.value,
         parseNonNeg(window.storeSettings.freeDeliveryThreshold ?? window.storeSettings.freeDeliveryAbove, 499)
+      );
+      const healthyFoodTimingEl = document.getElementById("settingHealthyFoodTimingEnabled");
+      const healthyFoodTimingEnabled = healthyFoodTimingEl ? Boolean(healthyFoodTimingEl.checked) : (window.storeSettings.healthyFoodTimingEnabled !== false);
+      const healthyFoodOpenTime = normalizeAdminClockHHMM(
+        document.getElementById("settingHealthyFoodOpenTime")?.value,
+        normalizeAdminClockHHMM(window.storeSettings.healthyFoodOpenTime, "09:00")
+      );
+      const healthyFoodCloseTime = normalizeAdminClockHHMM(
+        document.getElementById("settingHealthyFoodCloseTime")?.value,
+        normalizeAdminClockHHMM(window.storeSettings.healthyFoodCloseTime, "23:00")
       );
       const taxPercent = parseNonNeg(document.getElementById("settingTaxPercent")?.value, 5.0);
       const payuIsLive = document.getElementById("settingPayuLive")?.checked !== false;
@@ -9605,6 +9876,10 @@
         allIndiaDeliveryFee,
         freeDeliveryAbove,
         freeDeliveryThreshold: freeDeliveryAbove,
+        healthyFoodTimingEnabled,
+        healthyFoodOpenTime,
+        healthyFoodCloseTime,
+        healthyFoodClosedMessage: window.storeSettings.healthyFoodClosedMessage || "",
         taxPercent,
         payuIsLive,
         codEnabled,
@@ -9616,6 +9891,9 @@
       };
       if (typeof window.updateDeliveryChargePreview === "function") {
         window.updateDeliveryChargePreview();
+      }
+      if (typeof window.updateHealthyFoodTimingPreview === "function") {
+        window.updateHealthyFoodTimingPreview();
       }
       if (typeof window.updateCodChargePreview === "function") {
         window.updateCodChargePreview();

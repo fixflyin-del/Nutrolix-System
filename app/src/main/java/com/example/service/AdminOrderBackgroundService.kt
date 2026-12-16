@@ -37,9 +37,12 @@ private const val TAG = "AdminOrderService"
 private const val FOREGROUND_NOTIFICATION_ID = 9076
 private const val PREFS_NAME = "nutrolix_admin_service_prefs"
 private const val KEY_KNOWN_IDS = "known_order_ids_v2"
+private const val KEY_SILENCED_IDS = "silenced_order_ids_v2"
+private const val KEY_LAST_SILENCED_AT = "last_remote_silenced_at_v2"
 private const val KEY_SEEDED = "initial_seed_done_v2"
 private const val WATCHDOG_INTERVAL_MS = 60_000L
 private const val POLL_INTERVAL_MS = 20_000L
+private const val RINGING_SILENCE_POLL_MS = 1_500L
 private const val RECENT_ORDER_WINDOW_MS = 6L * 60L * 60L * 1000L // 6 hours
 
 class AdminOrderBackgroundService : Service() {
@@ -47,6 +50,7 @@ class AdminOrderBackgroundService : Service() {
   private var firestoreService: FirestoreService? = null
   private var defaultFirestoreListener: ListenerRegistration? = null
   private var namedFirestoreListener: ListenerRegistration? = null
+  private var silenceFirestoreListener: ListenerRegistration? = null
   private var cpuWakeLock: PowerManager.WakeLock? = null
   private var wifiLock: WifiManager.WifiLock? = null
 
@@ -62,6 +66,7 @@ class AdminOrderBackgroundService : Service() {
 
     private const val LIVE_POLL_URL = "https://nutrolix.in/api/admin/live-orders-poll"
     private const val FALLBACK_ORDERS_URL = "https://nutrolix.in/api/nutrition-orders"
+    private const val SILENCE_STATUS_URL = "https://nutrolix.in/api/admin/ring-silence-status"
 
     private val stateLock = Any()
     private val knownOrderIds = mutableSetOf<String>()
@@ -76,18 +81,38 @@ class AdminOrderBackgroundService : Service() {
     private var firstSeenAtMs = 0L
     @Volatile
     private var isDirectPollInFlight = false
+    @Volatile
+    private var isSilencePollInFlight = false
+
+    fun getLastRemoteSilencedAtMs(context: Context): Long {
+      synchronized(stateLock) {
+        ensureStateLoadedLocked(context.applicationContext)
+        return lastRemoteSilencedAtMs
+      }
+    }
+
+    fun getRecentSilencedOrderIds(context: Context): List<String> {
+      synchronized(stateLock) {
+        ensureStateLoadedLocked(context.applicationContext)
+        return silencedOrderIds.toList().takeLast(30)
+      }
+    }
 
     fun markOrderSilenced(context: Context, orderId: String?, silencedAtMs: Long = System.currentTimeMillis()) {
       val appCtx = context.applicationContext
       synchronized(stateLock) {
         ensureStateLoadedLocked(appCtx)
+        var changed = false
         if (silencedAtMs > lastRemoteSilencedAtMs) {
           lastRemoteSilencedAtMs = silencedAtMs
+          changed = true
         }
         val cleanId = orderId?.trim().orEmpty()
         if (cleanId.isNotBlank()) {
-          silencedOrderIds.add(cleanId)
-          knownOrderIds.add(cleanId)
+          if (silencedOrderIds.add(cleanId)) changed = true
+          if (knownOrderIds.add(cleanId)) changed = true
+        }
+        if (changed) {
           persistStateLocked(appCtx, markSeeded = hasCompletedBaselineSeed)
         }
       }
@@ -99,6 +124,58 @@ class AdminOrderBackgroundService : Service() {
       synchronized(stateLock) {
         ensureStateLoadedLocked(context.applicationContext)
         return silencedOrderIds.contains(cleanId)
+      }
+    }
+
+    fun shouldSuppressOrderAlarm(context: Context, orderId: String?, orderTimeMs: Long = 0L): Boolean {
+      val cleanId = orderId?.trim().orEmpty()
+      synchronized(stateLock) {
+        ensureStateLoadedLocked(context.applicationContext)
+        if (cleanId.isNotBlank() && silencedOrderIds.contains(cleanId)) {
+          return true
+        }
+        if (orderTimeMs > 0L && lastRemoteSilencedAtMs >= orderTimeMs) {
+          return true
+        }
+        return false
+      }
+    }
+
+    fun applyRemoteSilenceMetadata(
+      context: Context,
+      remoteSilencedAt: Long,
+      remoteSilencedCsv: String = ""
+    ) {
+      val appCtx = context.applicationContext
+      synchronized(stateLock) {
+        ensureStateLoadedLocked(appCtx)
+        var changed = false
+        if (remoteSilencedCsv.isNotBlank()) {
+          remoteSilencedCsv.split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .forEach { oid ->
+              if (silencedOrderIds.add(oid)) changed = true
+              if (knownOrderIds.add(oid)) changed = true
+            }
+        }
+        if (remoteSilencedAt > lastRemoteSilencedAtMs) {
+          lastRemoteSilencedAtMs = remoteSilencedAt
+          changed = true
+        }
+        if (changed) {
+          persistStateLocked(appCtx, markSeeded = hasCompletedBaselineSeed)
+        }
+      }
+
+      if (OrderAlarmPlayer.isRinging() && OrderAlarmPlayer.shouldStopForRemoteSilence(appCtx, remoteSilencedAt)) {
+        Log.i(TAG, "🔇 Remote silence detected (at=$remoteSilencedAt) — stopping bell & clearing notifications")
+        OrderAlarmPlayer.stopOrderAlarm(appCtx, notifyUi = true)
+        OrderNotificationHelper.cancelAllAdminOrderNotifications(appCtx)
+        val activeId = OrderAlarmPlayer.getCurrentOrderId()
+        if (activeId.isNotBlank()) {
+          OrderNotificationHelper.cancelAdminOrderNotification(appCtx, activeId)
+        }
       }
     }
 
@@ -178,6 +255,12 @@ class AdminOrderBackgroundService : Service() {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val saved = prefs.getStringSet(KEY_KNOWN_IDS, emptySet()) ?: emptySet()
         knownOrderIds.addAll(saved)
+        val savedSilenced = prefs.getStringSet(KEY_SILENCED_IDS, emptySet()) ?: emptySet()
+        silencedOrderIds.addAll(savedSilenced)
+        val savedSilencedAt = prefs.getLong(KEY_LAST_SILENCED_AT, 0L)
+        if (savedSilencedAt > lastRemoteSilencedAtMs) {
+          lastRemoteSilencedAtMs = savedSilencedAt
+        }
         hasCompletedBaselineSeed = prefs.getBoolean(KEY_SEEDED, false)
         if (firstSeenAtMs == 0L) firstSeenAtMs = System.currentTimeMillis()
         prefsLoaded = true
@@ -187,10 +270,14 @@ class AdminOrderBackgroundService : Service() {
     private fun persistStateLocked(context: Context, markSeeded: Boolean) {
       try {
         val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val list = knownOrderIds.toList()
-        val trimmed = if (list.size > 500) list.takeLast(500).toSet() else list.toSet()
+        val knownList = knownOrderIds.toList()
+        val trimmedKnown = if (knownList.size > 500) knownList.takeLast(500).toSet() else knownList.toSet()
+        val silencedList = silencedOrderIds.toList()
+        val trimmedSilenced = if (silencedList.size > 120) silencedList.takeLast(120).toSet() else silencedList.toSet()
         prefs.edit()
-          .putStringSet(KEY_KNOWN_IDS, trimmed)
+          .putStringSet(KEY_KNOWN_IDS, trimmedKnown)
+          .putStringSet(KEY_SILENCED_IDS, trimmedSilenced)
+          .putLong(KEY_LAST_SILENCED_AT, lastRemoteSilencedAtMs)
           .putBoolean(KEY_SEEDED, markSeeded)
           .apply()
       } catch (_: Exception) {}
@@ -257,6 +344,45 @@ class AdminOrderBackgroundService : Service() {
       }
     }
 
+    fun pollRemoteSilenceStatusNow(context: Context) {
+      if (isSilencePollInFlight) return
+      isSilencePollInFlight = true
+      val appCtx = context.applicationContext
+      var conn: HttpURLConnection? = null
+      try {
+        val url = URL("${SILENCE_STATUS_URL}?_t=${System.currentTimeMillis()}")
+        conn = (url.openConnection() as HttpURLConnection).apply {
+          connectTimeout = 5_000
+          readTimeout = 5_000
+          useCaches = false
+          setRequestProperty("Accept", "application/json")
+          setRequestProperty("Cache-Control", "no-cache, no-store")
+        }
+        if (conn.responseCode == 200) {
+          val text = conn.inputStream.bufferedReader().use { it.readText() }
+          val root = JSONObject(text)
+          val remoteTs = root.optLong("lastSilencedAt", 0L)
+          val arr = root.optJSONArray("silencedOrderIds")
+          val csv = buildString {
+            if (arr != null) {
+              for (i in 0 until arr.length()) {
+                val oid = arr.optString(i, "").trim()
+                if (oid.isNotBlank()) {
+                  if (isNotEmpty()) append(",")
+                  append(oid)
+                }
+              }
+            }
+          }
+          applyRemoteSilenceMetadata(appCtx, remoteTs, csv)
+        }
+      } catch (_: Exception) {
+      } finally {
+        isSilencePollInFlight = false
+        try { conn?.disconnect() } catch (_: Exception) {}
+      }
+    }
+
     private fun fetchOrdersFromEndpoint(appCtx: Context, endpoint: String): List<Order>? {
       var conn: HttpURLConnection? = null
       return try {
@@ -271,29 +397,11 @@ class AdminOrderBackgroundService : Service() {
         }
         if (conn.responseCode != 200) return null
 
-        // Cross-device silence backup via lightweight response headers (zero extra Firestore reads)
+        // Cross-device silence backup via lightweight response headers (checked even when feed cache is warm)
         val remoteSilencedAt = conn.getHeaderField("X-Nutrolix-Silenced-At")?.toLongOrNull() ?: 0L
         val remoteSilencedCsv = conn.getHeaderField("X-Nutrolix-Silenced-Orders").orEmpty()
-        if (remoteSilencedCsv.isNotBlank()) {
-          remoteSilencedCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.forEach { oid ->
-            markOrderSilenced(appCtx, oid, remoteSilencedAt)
-          }
-        }
-        if (remoteSilencedAt > 0L) {
-          val alarmStarted = OrderAlarmPlayer.getAlarmStartedAtMs()
-          val activeOrderId = OrderAlarmPlayer.getCurrentOrderId()
-          val shouldStopAlarm = OrderAlarmPlayer.isRinging() && (
-            remoteSilencedAt >= (alarmStarted - 2_500L) ||
-              (activeOrderId.isNotBlank() && isOrderSilenced(appCtx, activeOrderId))
-          )
-          if (shouldStopAlarm) {
-            Log.i(TAG, "🔇 Poll backup detected remote silence (at=$remoteSilencedAt) — stopping local alarm")
-            OrderAlarmPlayer.stopOrderAlarm(appCtx)
-            OrderNotificationHelper.cancelAllAdminOrderNotifications(appCtx)
-          }
-          if (remoteSilencedAt > lastRemoteSilencedAtMs) {
-            lastRemoteSilencedAtMs = remoteSilencedAt
-          }
+        if (remoteSilencedAt > 0L || remoteSilencedCsv.isNotBlank()) {
+          applyRemoteSilenceMetadata(appCtx, remoteSilencedAt, remoteSilencedCsv)
         }
 
         val text = conn.inputStream.bufferedReader().use { it.readText() }
@@ -387,7 +495,8 @@ class AdminOrderBackgroundService : Service() {
 
             val isActiveNewOrder = (order.status == OrderStatus.PLACED || order.status == OrderStatus.CONFIRMED)
             val isRecent = (order.orderTimeMillis <= 0L) || (now - order.orderTimeMillis < RECENT_ORDER_WINDOW_MS)
-            if (isActiveNewOrder && isRecent) {
+            val alreadySilencedByTimestamp = (order.orderTimeMillis > 0L && lastRemoteSilencedAtMs >= order.orderTimeMillis)
+            if (isActiveNewOrder && isRecent && !alreadySilencedByTimestamp) {
               freshlyTriggered.add(order)
             }
           }
@@ -400,14 +509,18 @@ class AdminOrderBackgroundService : Service() {
 
       if (freshlyTriggered.isNotEmpty()) {
         val newest = freshlyTriggered.first()
-        Log.i(TAG, "🚨 NEW LIVE ORDER DETECTED ($sourceName): #${newest.id} - Triggering Lockscreen Order Alert")
+        if (!shouldSuppressOrderAlarm(appCtx, newest.id, newest.orderTimeMillis)) {
+          Log.i(TAG, "🚨 NEW LIVE ORDER DETECTED ($sourceName): #${newest.id} - Triggering Lockscreen Order Alert")
 
-        // 1. Play single clean Order Notification Chime & wake screen
-        OrderAlarmPlayer.playOrderAlarm(appCtx, newest.id)
+          // 1. Play single clean Order Notification Chime & wake screen
+          OrderAlarmPlayer.playOrderAlarm(appCtx, newest.id, newest.orderTimeMillis)
 
-        // 2. Post visual-only full-screen lockscreen notification (no duplicate sound)
-        freshlyTriggered.forEach { newOrder ->
-          OrderNotificationHelper.sendAdminNewOrderNotification(appCtx, newOrder)
+          // 2. Post visual-only full-screen lockscreen notification (no duplicate sound)
+          freshlyTriggered.forEach { newOrder ->
+            if (!shouldSuppressOrderAlarm(appCtx, newOrder.id, newOrder.orderTimeMillis)) {
+              OrderNotificationHelper.sendAdminNewOrderNotification(appCtx, newOrder)
+            }
+          }
         }
       }
     }
@@ -444,6 +557,7 @@ class AdminOrderBackgroundService : Service() {
     firestoreService = FirestoreService(this)
     startListeningToOrders()
     startBackupPollingLoop()
+    startRingingSilenceWatchLoop()
     scheduleWatchdogAlarm(this, WATCHDOG_INTERVAL_MS)
     Log.d(TAG, "AdminOrderBackgroundService started in FOREGROUND (specialUse) - 24/7 monitoring active")
   }
@@ -606,6 +720,31 @@ class AdminOrderBackgroundService : Service() {
         Log.w(TAG, "Named Firestore listener unavailable: ${e.message}")
       }
     }
+
+    if (silenceFirestoreListener == null) {
+      try {
+        val defaultDb = FirebaseFirestore.getInstance()
+        silenceFirestoreListener = defaultDb.collection("catalogStore").document("admin_ring_silence")
+          .addSnapshotListener { snapshot, _ ->
+            if (snapshot == null || !snapshot.exists()) return@addSnapshotListener
+            val ts = (snapshot.get("lastSilencedAt") as? Number)?.toLong() ?: 0L
+            val jsonStr = snapshot.getString("silencedOrderIdsJson").orEmpty()
+            val csv = try {
+              if (jsonStr.isNotBlank()) {
+                val arr = JSONArray(jsonStr)
+                (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }.joinToString(",")
+              } else {
+                snapshot.getString("lastSilencedOrderId").orEmpty()
+              }
+            } catch (_: Exception) {
+              snapshot.getString("lastSilencedOrderId").orEmpty()
+            }
+            if (ts > 0L || csv.isNotBlank()) {
+              applyRemoteSilenceMetadata(applicationContext, ts, csv)
+            }
+          }
+      } catch (_: Exception) {}
+    }
   }
 
   private fun parseFirestoreDoc(doc: DocumentSnapshot): Order? {
@@ -678,6 +817,23 @@ class AdminOrderBackgroundService : Service() {
     }
   }
 
+  /**
+   * Near-instant (1.5s) cross-device silence watcher.
+   * Performs ZERO network calls when idle; polls `/api/admin/ring-silence-status`
+   * only while this device's order alarm is actively ringing so silencing on Device A
+   * stops Device B within ~1.5 seconds even without FCM/Google Play Services.
+   */
+  private fun startRingingSilenceWatchLoop() {
+    serviceScope.launch {
+      while (isActive) {
+        delay(RINGING_SILENCE_POLL_MS)
+        if (OrderAlarmPlayer.isRinging()) {
+          pollRemoteSilenceStatusNow(applicationContext)
+        }
+      }
+    }
+  }
+
   override fun onTaskRemoved(rootIntent: Intent?) {
     super.onTaskRemoved(rootIntent)
     scheduleWatchdogAlarm(applicationContext, 1500L)
@@ -688,6 +844,8 @@ class AdminOrderBackgroundService : Service() {
     defaultFirestoreListener = null
     namedFirestoreListener?.remove()
     namedFirestoreListener = null
+    silenceFirestoreListener?.remove()
+    silenceFirestoreListener = null
     serviceScope.cancel()
     try {
       if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release()

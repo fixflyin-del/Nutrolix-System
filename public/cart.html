@@ -659,6 +659,27 @@
             <div class="text-2xl font-black text-slate-900" id="summaryGrandTotal">₹0</div>
           </div>
 
+          <!-- Healthy Food Closed Warning Banner (Strictly for Healthy Food items only; Packaged products stay 24x7) -->
+          <div id="healthyFoodClosedCartBanner" class="hidden rounded-2xl bg-rose-50 border border-rose-200 p-3.5 space-y-2.5 text-rose-900">
+            <div class="flex items-start gap-2.5">
+              <div class="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 border border-rose-200 mt-0.5">
+                <i class="fa-solid fa-clock text-sm"></i>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div id="healthyFoodClosedCartTitle" class="text-xs font-black text-rose-900">Healthy Food Store is Currently Closed</div>
+                <p id="healthyFoodClosedCartText" class="text-[11px] font-semibold text-rose-800/90 mt-0.5 leading-snug">
+                  Fresh Healthy Food orders are accepted daily from 9:00 AM to 11:00 PM IST.
+                </p>
+              </div>
+            </div>
+            <div id="healthyFoodClosedMixedActions" class="hidden pt-1 border-t border-rose-200/70 flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[10px] font-bold text-emerald-800">Packaged items in your cart can still be ordered 24×7.</span>
+              <button type="button" onclick="window.removeHealthyFoodItemsFromCart()" class="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-black transition cursor-pointer">
+                Remove Healthy Food Items
+              </button>
+            </div>
+          </div>
+
           <!-- Checkout Button -->
           <button id="placeOrderBtn" onclick="handleOrderCheckoutClick()" class="w-full py-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-base shadow-lg shadow-emerald-700/20 transition flex items-center justify-center space-x-2 active:scale-98 cursor-pointer">
             <i class="fa-solid fa-bolt text-sm"></i>
@@ -936,10 +957,21 @@
           }
         }
       }
-      if (placeBtn && !placeBtn.disabled) {
-        placeBtn.innerHTML = isOnline
-          ? '<i class="fa-solid fa-bolt text-sm"></i><span>Pay Online &amp; Place Order</span>'
-          : '<i class="fa-solid fa-lock text-sm"></i><span>Confirm &amp; Place COD Order</span>';
+      if (placeBtn && (!placeBtn.disabled || placeBtn.dataset.hfClosedLocked === '1')) {
+        const hfState = (typeof getCartHealthyFoodTimingState === 'function') ? getCartHealthyFoodTimingState() : { isBlocked: false };
+        if (hfState.isBlocked) {
+          placeBtn.disabled = true;
+          placeBtn.dataset.hfClosedLocked = '1';
+          placeBtn.className = 'w-full py-4 rounded-xl bg-rose-100 text-rose-800 border-2 border-rose-200 font-extrabold text-sm shadow-xs flex items-center justify-center space-x-2 cursor-not-allowed';
+          placeBtn.innerHTML = `<i class="fa-solid fa-clock text-sm"></i><span>Healthy Food Closed • Opens ${hfState.timingStatus.openTimeLabel}</span>`;
+        } else {
+          placeBtn.disabled = false;
+          delete placeBtn.dataset.hfClosedLocked;
+          placeBtn.className = 'w-full py-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-base shadow-lg shadow-emerald-700/20 transition flex items-center justify-center space-x-2 active:scale-98 cursor-pointer';
+          placeBtn.innerHTML = isOnline
+            ? '<i class="fa-solid fa-bolt text-sm"></i><span>Pay Online &amp; Place Order</span>'
+            : '<i class="fa-solid fa-lock text-sm"></i><span>Confirm &amp; Place COD Order</span>';
+        }
       }
       if (typeof renderSummary === 'function' && Array.isArray(cart)) {
         try { renderSummary(); } catch (_) {}
@@ -1038,6 +1070,25 @@
       return (Number.isFinite(n) && n >= 0) ? Math.round(n * 100) / 100 : fallback;
     }
 
+    function normalizeCartClockHHMM(raw, fallback) {
+      const m = String(raw || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return fallback;
+      const hh = Number(m[1]);
+      const mm = Number(m[2]);
+      if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return fallback;
+      return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+    }
+
+    function formatCartClock12h(hhmm) {
+      const clean = normalizeCartClockHHMM(hhmm, '09:00');
+      const parts = clean.split(':');
+      const hh = Number(parts[0]);
+      const mm = Number(parts[1]);
+      const period = hh >= 12 ? 'PM' : 'AM';
+      const h12 = (hh % 12) === 0 ? 12 : (hh % 12);
+      return `${h12}:${String(mm).padStart(2, '0')} ${period}`;
+    }
+
     function getStoreSettings() {
       try {
         const s = JSON.parse(localStorage.getItem('nutrolix_store_settings') || '{}');
@@ -1059,6 +1110,10 @@
           freeDeliveryThreshold: freeThreshold,
           codEnabled: s.codEnabled !== false,
           codChargePercent,
+          healthyFoodTimingEnabled: s.healthyFoodTimingEnabled !== undefined ? Boolean(s.healthyFoodTimingEnabled) : true,
+          healthyFoodOpenTime: normalizeCartClockHHMM(s.healthyFoodOpenTime, '09:00'),
+          healthyFoodCloseTime: normalizeCartClockHHMM(s.healthyFoodCloseTime, '23:00'),
+          healthyFoodClosedMessage: String(s.healthyFoodClosedMessage || '').trim(),
           announcement: s.announcement || '🔥 Flat 10% OFF on all functional foods! Code: NUTRO10 • Free Delivery Above ₹499',
           announcementActive: s.announcementActive !== false
         };
@@ -1069,10 +1124,129 @@
           allIndiaDeliveryFee: 49,
           freeDeliveryThreshold: 499,
           codEnabled: true,
-          codChargePercent: 5
+          codChargePercent: 5,
+          healthyFoodTimingEnabled: true,
+          healthyFoodOpenTime: '09:00',
+          healthyFoodCloseTime: '23:00',
+          healthyFoodClosedMessage: ''
         };
       }
     }
+
+    function evaluateCartHealthyFoodTimingStatus(settingsOverride = null) {
+      const s = settingsOverride || getStoreSettings();
+      const enabled = s.healthyFoodTimingEnabled !== false;
+      const openTime = normalizeCartClockHHMM(s.healthyFoodOpenTime, '09:00');
+      const closeTime = normalizeCartClockHHMM(s.healthyFoodCloseTime, '23:00');
+      const openTimeLabel = formatCartClock12h(openTime);
+      const closeTimeLabel = formatCartClock12h(closeTime);
+      const windowLabel = `${openTimeLabel} – ${closeTimeLabel} IST`;
+      const istDate = new Date(Date.now() + (330 * 60 * 1000));
+      const istMins = (istDate.getUTCHours() * 60) + istDate.getUTCMinutes();
+      const oh = Number(openTime.split(':')[0]);
+      const om = Number(openTime.split(':')[1]);
+      const ch = Number(closeTime.split(':')[0]);
+      const cm = Number(closeTime.split(':')[1]);
+      const openMins = (oh * 60) + om;
+      const closeMins = (ch * 60) + cm;
+      let isOpenNow = true;
+      if (enabled && openMins !== closeMins) {
+        isOpenNow = openMins < closeMins
+          ? (istMins >= openMins && istMins < closeMins)
+          : (istMins >= openMins || istMins < closeMins);
+      }
+      const closedMessage = String(s.healthyFoodClosedMessage || '').trim() ||
+        `Healthy Food Store is currently closed. Fresh Healthy Food orders are accepted daily from ${openTimeLabel} to ${closeTimeLabel} IST. Packaged products remain available 24×7!`;
+      return { timingEnabled: enabled, isOpenNow, openTime, closeTime, openTimeLabel, closeTimeLabel, windowLabel, closedMessage };
+    }
+
+    function isHealthyFoodCartItem(item) {
+      if (!item || typeof item !== 'object') return false;
+      if (item.type === 'packaged' || item.isPackaged === true) return false;
+      if (item.isFood === true || String(item.type || '').trim().toLowerCase() === 'healthy_food') return true;
+      const idStr = String(item.id || '').trim();
+      const lowerId = idStr.toLowerCase();
+      if (lowerId.startsWith('meal_')) return true;
+      const titleLower = String(item.title || item.name || '').trim().toLowerCase();
+      try {
+        const pkgRaw = JSON.parse(localStorage.getItem('nutrolix_products') || '[]');
+        if (Array.isArray(pkgRaw)) {
+          const matchedPkg = pkgRaw.some(p => {
+            if (!p) return false;
+            const pid = String(p.id || '').trim().toLowerCase();
+            const pTitle = String(p.title || p.name || '').trim().toLowerCase();
+            return (lowerId && pid === lowerId) || (titleLower && pTitle === titleLower);
+          });
+          if (matchedPkg) return false;
+        }
+      } catch (_) {}
+      try {
+        const hf1 = JSON.parse(localStorage.getItem('nutrolix_healthy_food') || '[]');
+        const hf2 = JSON.parse(localStorage.getItem('nutrolix_healthy_food_menu') || '[]');
+        const allHf = [...(Array.isArray(hf1) ? hf1 : []), ...(Array.isArray(hf2) ? hf2 : [])];
+        if (allHf.some(m => {
+          if (!m) return false;
+          const mid = String(m.id || '').trim().toLowerCase();
+          const mTitle = String(m.title || m.name || '').trim().toLowerCase();
+          return (lowerId && mid === lowerId) || (titleLower && mTitle === titleLower);
+        })) {
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function getCartHealthyFoodTimingState(settingsOverride = null) {
+      const list = Array.isArray(cart) ? cart : [];
+      const healthyItems = list.filter(isHealthyFoodCartItem);
+      const hasHealthyFood = healthyItems.length > 0;
+      const hasPackagedItems = list.length > healthyItems.length;
+      const timingStatus = evaluateCartHealthyFoodTimingStatus(settingsOverride);
+      const isBlocked = Boolean(hasHealthyFood && timingStatus.timingEnabled && !timingStatus.isOpenNow);
+      return { hasHealthyFood, hasPackagedItems, healthyItems, timingStatus, isBlocked };
+    }
+
+    window.removeHealthyFoodItemsFromCart = function() {
+      const remaining = (Array.isArray(cart) ? cart : []).filter(item => !isHealthyFoodCartItem(item));
+      saveCart(remaining);
+    };
+
+    window.renderHealthyFoodClosedCartAlert = function() {
+      const state = getCartHealthyFoodTimingState();
+      const banner = document.getElementById('healthyFoodClosedCartBanner');
+      const titleEl = document.getElementById('healthyFoodClosedCartTitle');
+      const textEl = document.getElementById('healthyFoodClosedCartText');
+      const mixedActions = document.getElementById('healthyFoodClosedMixedActions');
+      const placeBtn = document.getElementById('placeOrderBtn');
+
+      if (banner) {
+        banner.classList.toggle('hidden', !state.isBlocked);
+        if (state.isBlocked) {
+          if (titleEl) titleEl.textContent = `Healthy Food Store Closed (${state.timingStatus.windowLabel})`;
+          if (textEl) textEl.textContent = state.timingStatus.closedMessage;
+          if (mixedActions) mixedActions.classList.toggle('hidden', !state.hasPackagedItems);
+        }
+      }
+
+      if (placeBtn && !isExecutingOrderPlacement) {
+        if (state.isBlocked) {
+          placeBtn.disabled = true;
+          placeBtn.dataset.hfClosedLocked = '1';
+          placeBtn.className = 'w-full py-4 rounded-xl bg-rose-100 text-rose-800 border-2 border-rose-200 font-extrabold text-sm shadow-xs flex items-center justify-center space-x-2 cursor-not-allowed';
+          placeBtn.innerHTML = `<i class="fa-solid fa-clock text-sm"></i><span>Healthy Food Closed • Opens ${state.timingStatus.openTimeLabel}</span>`;
+        } else if (placeBtn.dataset.hfClosedLocked === '1') {
+          placeBtn.disabled = false;
+          delete placeBtn.dataset.hfClosedLocked;
+          const selected = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'PayU Online Payment';
+          const isOnline = selected.includes('PayU') || selected.includes('Online');
+          placeBtn.className = 'w-full py-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-base shadow-lg shadow-emerald-700/20 transition flex items-center justify-center space-x-2 active:scale-98 cursor-pointer';
+          placeBtn.innerHTML = isOnline
+            ? '<i class="fa-solid fa-bolt text-sm"></i><span>Pay Online &amp; Place Order</span>'
+            : '<i class="fa-solid fa-lock text-sm"></i><span>Confirm &amp; Place COD Order</span>';
+        }
+      }
+      return state;
+    };
 
     function isMaharashtraDeliveryLocation(loc) {
       const rawState = String((loc && loc.state) || '').trim();
@@ -1862,6 +2036,10 @@
 
       document.getElementById('summaryGrandTotal').innerText = `₹${grandTotal}`;
       document.getElementById('totalSavedText').innerText = `You save ₹${totalSaved}`;
+
+      if (typeof window.renderHealthyFoodClosedCartAlert === 'function') {
+        window.renderHealthyFoodClosedCartAlert();
+      }
 
       renderOfferProgressBars({
         subtotal,
@@ -3324,6 +3502,13 @@
         alert('Your cart is empty. Please add a product first.');
         return;
       }
+      const hfState = (typeof window.renderHealthyFoodClosedCartAlert === 'function')
+        ? window.renderHealthyFoodClosedCartAlert()
+        : { isBlocked: false };
+      if (hfState.isBlocked) {
+        alert(hfState.timingStatus.closedMessage);
+        return;
+      }
       window.NutrolixNotifications?.ensurePermissionOnGesture?.().catch?.(() => {});
 
       const authCtx = resolveCheckoutAuthContext();
@@ -3387,6 +3572,13 @@
     window.executeOrderPlacement = async function() {
       if (isExecutingOrderPlacement) return;
       if (cart.length === 0) return alert('Your cart is empty');
+      const hfState = (typeof window.renderHealthyFoodClosedCartAlert === 'function')
+        ? window.renderHealthyFoodClosedCartAlert()
+        : { isBlocked: false };
+      if (hfState.isBlocked) {
+        alert(hfState.timingStatus.closedMessage);
+        return;
+      }
 
       const authCtx = resolveCheckoutAuthContext();
       const user = authCtx.user || {};
@@ -3685,6 +3877,13 @@
             })
           });
           const payuData = await payuRes.json().catch(() => ({}));
+          if (payuData && payuData.code === 'HEALTHY_FOOD_CLOSED') {
+            isExecutingOrderPlacement = false;
+            syncLiveCartConfig();
+            if (typeof window.renderHealthyFoodClosedCartAlert === 'function') window.renderHealthyFoodClosedCartAlert();
+            alert(payuData.error || 'Healthy Food Store is currently closed.');
+            return;
+          }
           if (payuData && payuData.code === 'OTP_VERIFICATION_REQUIRED') {
             isExecutingOrderPlacement = false;
             try {
@@ -3824,8 +4023,11 @@
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data || !data.success || !data.order) {
-            if (data && data.code === 'COD_DISABLED') {
+            if (data && (data.code === 'COD_DISABLED' || data.code === 'HEALTHY_FOOD_CLOSED')) {
               syncLiveCartConfig();
+              if (data.code === 'HEALTHY_FOOD_CLOSED' && typeof window.renderHealthyFoodClosedCartAlert === 'function') {
+                window.renderHealthyFoodClosedCartAlert();
+              }
             }
             const ordErr = new Error((data && data.error) || `Order server error (${res.status})`);
             ordErr.code = (data && data.code) || '';
@@ -4105,7 +4307,12 @@
       });
       if (!window.__cartLiveConfigInterval) {
         window.__cartLiveConfigInterval = setInterval(() => {
-          if (document.visibilityState === 'visible') syncLiveCartConfig();
+          if (document.visibilityState === 'visible') {
+            syncLiveCartConfig();
+            if (typeof window.renderHealthyFoodClosedCartAlert === 'function') {
+              window.renderHealthyFoodClosedCartAlert();
+            }
+          }
         }, 15000);
       }
 

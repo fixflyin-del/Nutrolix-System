@@ -23,6 +23,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.example.AdminActivity
 import com.example.MainActivity
 import com.example.R
+import com.example.receiver.AdminSilenceReceiver
 import com.example.service.AdminOrderBackgroundService
 import kotlinx.coroutines.*
 
@@ -275,12 +276,12 @@ object OrderNotificationHelper {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    // Notification shade "Silence Bell" quick action
-    val stopAlarmIntent = Intent(context, AdminOrderBackgroundService::class.java).apply {
-      action = AdminOrderBackgroundService.ACTION_STOP_ALARM
+    // Notification shade "Silence Bell" quick action (reliable BroadcastReceiver + goAsync even in Doze/background)
+    val stopAlarmIntent = Intent(context, AdminSilenceReceiver::class.java).apply {
+      action = AdminSilenceReceiver.ACTION_SILENCE_BELL
       putExtra("order_id", order.id)
     }
-    val stopAlarmPendingIntent = PendingIntent.getService(
+    val stopAlarmPendingIntent = PendingIntent.getBroadcast(
       context,
       ("stop_" + order.id).hashCode(),
       stopAlarmIntent,
@@ -360,6 +361,8 @@ object OrderNotificationHelper {
  */
 object OrderAlarmPlayer {
   private const val TAG = "OrderAlarmPlayer"
+  const val ACTION_ALARM_SILENCED_LOCALLY = "com.example.nutrolix.ACTION_ALARM_SILENCED_LOCALLY"
+
   private var mediaPlayer: MediaPlayer? = null
   private var screenWakeLock: PowerManager.WakeLock? = null
   private var audioFocusRequest: AudioFocusRequest? = null
@@ -371,19 +374,63 @@ object OrderAlarmPlayer {
   @Volatile
   private var currentOrderId: String = ""
   @Volatile
+  private var currentOrderTimeMs: Long = 0L
+  @Volatile
   private var alarmStartedAtMs: Long = 0L
   @Volatile
+  private var baselineSilencedAtMs: Long = 0L
+  @Volatile
   private var lastSilenceBroadcastAtMs: Long = 0L
+  @Volatile
+  private var lastSilenceBroadcastKey: String = ""
   private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
   fun getCurrentOrderId(): String = currentOrderId
 
+  fun getCurrentOrderTimeMs(): Long = currentOrderTimeMs
+
   fun getAlarmStartedAtMs(): Long = alarmStartedAtMs
 
+  fun getBaselineSilencedAtMs(): Long = baselineSilencedAtMs
+
+  fun shouldStopForRemoteSilence(context: Context, remoteSilencedAt: Long): Boolean {
+    if (!isAlarmActive) return false
+    val activeId = currentOrderId.trim()
+    val orderTime = currentOrderTimeMs
+    val baseline = baselineSilencedAtMs
+    val activeOrderSilenced = activeId.isNotBlank() && AdminOrderBackgroundService.isOrderSilenced(context, activeId)
+    if (activeOrderSilenced) return true
+    if (remoteSilencedAt <= 0L) return false
+
+    val matchesStartedWindow = remoteSilencedAt >= (alarmStartedAtMs - 2_500L)
+    val matchesOrderTimestamp = orderTime > 0L && remoteSilencedAt >= orderTime && remoteSilencedAt > baseline
+    val matchesAnonymousDelta = activeId.isBlank() && remoteSilencedAt > baseline
+    return matchesStartedWindow || matchesOrderTimestamp || matchesAnonymousDelta
+  }
+
+  private fun sendLocalSilencedBroadcast(context: Context?, silencedOrderId: String) {
+    val appCtx = context?.applicationContext ?: return
+    try {
+      val intent = Intent(ACTION_ALARM_SILENCED_LOCALLY).apply {
+        setPackage(appCtx.packageName)
+        putExtra("order_id", silencedOrderId)
+      }
+      appCtx.sendBroadcast(intent)
+    } catch (_: Exception) {}
+  }
+
   @Synchronized
-  fun playOrderAlarm(context: Context, orderId: String = "") {
-    if (orderId.isNotBlank()) {
-      currentOrderId = orderId
+  fun playOrderAlarm(context: Context, orderId: String = "", orderTimeMs: Long = 0L) {
+    val cleanId = orderId.trim()
+    if (cleanId.isNotBlank() && AdminOrderBackgroundService.shouldSuppressOrderAlarm(context, cleanId, orderTimeMs)) {
+      Log.i(TAG, "🔇 Skipping alarm for #$cleanId — already silenced remotely")
+      return
+    }
+    if (cleanId.isNotBlank()) {
+      currentOrderId = cleanId
+    }
+    if (orderTimeMs > 0L) {
+      currentOrderTimeMs = orderTimeMs
     }
     // If already actively playing our order chime, keep playing smoothly without stuttering/restarting
     if (isAlarmActive && (try { mediaPlayer?.isPlaying == true } catch (_: Exception) { false })) {
@@ -391,12 +438,14 @@ object OrderAlarmPlayer {
       return
     }
 
-    stopOrderAlarm()
+    stopOrderAlarm(context = null, notifyUi = false)
     isAlarmActive = true
     alarmStartedAtMs = System.currentTimeMillis()
-    if (orderId.isNotBlank()) {
-      currentOrderId = orderId
+    baselineSilencedAtMs = AdminOrderBackgroundService.getLastRemoteSilencedAtMs(context)
+    if (cleanId.isNotBlank()) {
+      currentOrderId = cleanId
     }
+    currentOrderTimeMs = if (orderTimeMs > 0L) orderTimeMs else alarmStartedAtMs
 
     // 1. Acquire WakeLock to light up / wake the device even if screen is locked
     refreshScreenWakeLock(context)
@@ -564,7 +613,8 @@ object OrderAlarmPlayer {
   }
 
   @Synchronized
-  fun stopOrderAlarm(context: Context? = null) {
+  fun stopOrderAlarm(context: Context? = null, notifyUi: Boolean = true) {
+    val previousOrderId = currentOrderId
     isAlarmActive = false
 
     val mp = mediaPlayer
@@ -609,6 +659,10 @@ object OrderAlarmPlayer {
       }
       screenWakeLock = null
     } catch (_: Exception) {}
+
+    if (notifyUi && context != null) {
+      sendLocalSilencedBroadcast(context, previousOrderId)
+    }
   }
 
   @Synchronized
@@ -628,8 +682,25 @@ object OrderAlarmPlayer {
     val now = System.currentTimeMillis()
     AdminOrderBackgroundService.markOrderSilenced(appCtx, resolvedOrderId, now)
 
-    if (now - lastSilenceBroadcastAtMs < 1200L) return
+    val dedupKey = "${resolvedOrderId}|${reason}"
+    if (dedupKey == lastSilenceBroadcastKey && (now - lastSilenceBroadcastAtMs) < 1000L) return
+    lastSilenceBroadcastKey = dedupKey
     lastSilenceBroadcastAtMs = now
+
+    Thread {
+      broadcastSilenceToAllAdminDevicesBlocking(appCtx, resolvedOrderId, reason)
+    }.start()
+  }
+
+  fun broadcastSilenceToAllAdminDevicesBlocking(
+    context: Context,
+    orderId: String = "",
+    reason: String = "admin_device_tap"
+  ): Boolean {
+    val appCtx = context.applicationContext
+    val resolvedOrderId = orderId.trim().ifBlank { currentOrderId }
+    val now = System.currentTimeMillis()
+    AdminOrderBackgroundService.markOrderSilenced(appCtx, resolvedOrderId, now)
 
     val deviceId = try {
       val prefs = appCtx.getSharedPreferences("nutrolix_admin_fcm_prefs", Context.MODE_PRIVATE)
@@ -640,7 +711,19 @@ object OrderAlarmPlayer {
       ""
     }
 
-    Thread {
+    val recentKnownIds = AdminOrderBackgroundService.getRecentSilencedOrderIds(appCtx)
+    val body = org.json.JSONObject().apply {
+      put("orderId", resolvedOrderId)
+      put("silencedOrderIds", org.json.JSONArray(recentKnownIds))
+      put("deviceId", deviceId)
+      put("reason", reason)
+    }.toString()
+
+    val retryDelaysMs = longArrayOf(0L, 450L, 1200L)
+    for (attempt in retryDelaysMs.indices) {
+      if (retryDelaysMs[attempt] > 0L) {
+        try { Thread.sleep(retryDelaysMs[attempt]) } catch (_: InterruptedException) { break }
+      }
       var conn: java.net.HttpURLConnection? = null
       try {
         val url = java.net.URL("https://nutrolix.in/api/admin/silence-order-ring")
@@ -649,22 +732,40 @@ object OrderAlarmPlayer {
           connectTimeout = 7000
           readTimeout = 7000
           doOutput = true
+          useCaches = false
           setRequestProperty("Content-Type", "application/json")
         }
-        val body = org.json.JSONObject().apply {
-          put("orderId", resolvedOrderId)
-          put("deviceId", deviceId)
-          put("reason", reason)
-        }.toString()
         conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
-        Log.i(TAG, "Cross-device silence broadcast sent (order=$resolvedOrderId, reason=$reason, http=$code)")
+        Log.i(TAG, "Cross-device silence broadcast (attempt=${attempt + 1}, order=$resolvedOrderId, reason=$reason, http=$code)")
+        if (code in 200..299) {
+          try {
+            val respText = conn.inputStream.bufferedReader().use { it.readText() }
+            val respObj = org.json.JSONObject(respText)
+            val srvTs = respObj.optLong("silencedAt", 0L)
+            val arr = respObj.optJSONArray("silencedOrderIds")
+            val csv = buildString {
+              if (arr != null) {
+                for (i in 0 until arr.length()) {
+                  val s = arr.optString(i, "").trim()
+                  if (s.isNotBlank()) {
+                    if (isNotEmpty()) append(",")
+                    append(s)
+                  }
+                }
+              }
+            }
+            AdminOrderBackgroundService.applyRemoteSilenceMetadata(appCtx, srvTs, csv)
+          } catch (_: Exception) {}
+          return true
+        }
       } catch (e: Exception) {
-        Log.w(TAG, "Cross-device silence broadcast notice: ${e.message}")
+        Log.w(TAG, "Cross-device silence broadcast attempt ${attempt + 1} notice: ${e.message}")
       } finally {
         try { conn?.disconnect() } catch (_: Exception) {}
       }
-    }.start()
+    }
+    return false
   }
 }
 

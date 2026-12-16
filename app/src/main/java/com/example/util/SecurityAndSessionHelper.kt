@@ -342,6 +342,9 @@ object NutrolixStorageManager {
       put("payuIsLive", settings.payuIsLive)
       put("payuMerchantKey", finalKey)
       put("payuMerchantSalt", finalSalt)
+      put("healthyFoodTimingEnabled", settings.healthyFoodTimingEnabled)
+      put("healthyFoodOpenTime", settings.healthyFoodOpenTime)
+      put("healthyFoodCloseTime", settings.healthyFoodCloseTime)
     }
 
     prefs.edit().apply {
@@ -391,7 +394,10 @@ object NutrolixStorageManager {
         payuEnabled = obj.optBoolean("payuEnabled", standaloneEnabled),
         payuIsLive = obj.optBoolean("payuIsLive", standaloneLive),
         payuMerchantKey = resolvedKey,
-        payuMerchantSalt = resolvedSalt
+        payuMerchantSalt = resolvedSalt,
+        healthyFoodTimingEnabled = obj.optBoolean("healthyFoodTimingEnabled", true),
+        healthyFoodOpenTime = obj.optString("healthyFoodOpenTime", "09:00").ifBlank { "09:00" },
+        healthyFoodCloseTime = obj.optString("healthyFoodCloseTime", "23:00").ifBlank { "23:00" }
       )
     } catch (_: Exception) {
       com.example.model.StoreSettings(

@@ -105,9 +105,11 @@ class NutrolixFirebaseMessagingService : FirebaseMessagingService() {
         action.equals("STOP_RING", ignoreCase = true)
       if (isSilenceRingPush) {
         val silencedAtMs = data["silencedAt"]?.toLongOrNull() ?: System.currentTimeMillis()
+        val silencedIdsCsv = data["silencedOrderIds"] ?: ""
         Log.i(TAG, "🔇 Cross-device STOP_RING received (order=$orderId) — silencing bell & clearing alerts")
         AdminOrderBackgroundService.markOrderSilenced(applicationContext, orderId, silencedAtMs)
-        OrderAlarmPlayer.stopOrderAlarm(applicationContext)
+        AdminOrderBackgroundService.applyRemoteSilenceMetadata(applicationContext, silencedAtMs, silencedIdsCsv)
+        OrderAlarmPlayer.stopOrderAlarm(applicationContext, notifyUi = true)
         OrderNotificationHelper.cancelAllAdminOrderNotifications(applicationContext)
         if (orderId.isNotBlank()) {
           OrderNotificationHelper.cancelAdminOrderNotification(applicationContext, orderId)
@@ -120,7 +122,7 @@ class NutrolixFirebaseMessagingService : FirebaseMessagingService() {
 
       if (isAdminOrderPush) {
         val resolvedOrderId = orderId.ifBlank { "LIVE_${System.currentTimeMillis()}" }
-        if (AdminOrderBackgroundService.isOrderSilenced(applicationContext, resolvedOrderId)) {
+        if (AdminOrderBackgroundService.shouldSuppressOrderAlarm(applicationContext, resolvedOrderId, 0L)) {
           Log.i(TAG, "Order #$resolvedOrderId already silenced by another Admin device — skipping alarm")
           return
         }

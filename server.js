@@ -598,6 +598,87 @@ function resolveDeliveryFeeForLocation(settings = {}, { state = '', pincode = ''
   };
 }
 
+function normalizeClockHHMM(rawVal, fallback = '09:00') {
+  const s = String(rawVal || '').trim();
+  const m = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return fallback;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return fallback;
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+function formatClock12h(hhmm) {
+  const clean = normalizeClockHHMM(hhmm, '09:00');
+  const [hhStr, mmStr] = clean.split(':');
+  const hh = Number(hhStr);
+  const mm = Number(mmStr);
+  const period = hh >= 12 ? 'PM' : 'AM';
+  const h12 = (hh % 12) === 0 ? 12 : (hh % 12);
+  return `${h12}:${String(mm).padStart(2, '0')} ${period}`;
+}
+
+function evaluateHealthyFoodTimingStatus(settings = {}, nowMs = Date.now()) {
+  const enabled = settings && settings.healthyFoodTimingEnabled !== undefined
+    ? Boolean(settings.healthyFoodTimingEnabled)
+    : true;
+  const openTime = normalizeClockHHMM(settings && settings.healthyFoodOpenTime, '09:00');
+  const closeTime = normalizeClockHHMM(settings && settings.healthyFoodCloseTime, '23:00');
+  const openTimeLabel = formatClock12h(openTime);
+  const closeTimeLabel = formatClock12h(closeTime);
+  const windowLabel = `${openTimeLabel} – ${closeTimeLabel} IST`;
+
+  const istDate = new Date((Number(nowMs) || Date.now()) + (330 * 60 * 1000));
+  const istMinutes = (istDate.getUTCHours() * 60) + istDate.getUTCMinutes();
+  const istClockHHMM = `${String(istDate.getUTCHours()).padStart(2, '0')}:${String(istDate.getUTCMinutes()).padStart(2, '0')}`;
+
+  if (!enabled) {
+    return {
+      timingEnabled: false,
+      isOpenNow: true,
+      openTime,
+      closeTime,
+      openTimeLabel,
+      closeTimeLabel,
+      windowLabel,
+      istClockHHMM,
+      reason: 'Healthy Food Store timing schedule is disabled (Open 24×7).'
+    };
+  }
+
+  const [oh, om] = openTime.split(':').map(Number);
+  const [ch, cm] = closeTime.split(':').map(Number);
+  const openMins = (oh * 60) + om;
+  const closeMins = (ch * 60) + cm;
+
+  let isOpenNow = true;
+  if (openMins === closeMins) {
+    isOpenNow = true;
+  } else if (openMins < closeMins) {
+    isOpenNow = istMinutes >= openMins && istMinutes < closeMins;
+  } else {
+    isOpenNow = istMinutes >= openMins || istMinutes < closeMins;
+  }
+
+  const customClosedMsg = String((settings && settings.healthyFoodClosedMessage) || '').trim();
+  const closedMessage = customClosedMsg ||
+    `Healthy Food Store is currently closed. Fresh Healthy Food orders are accepted daily from ${openTimeLabel} to ${closeTimeLabel} IST. Packaged products remain available 24×7!`;
+
+  return {
+    timingEnabled: true,
+    isOpenNow,
+    openTime,
+    closeTime,
+    openTimeLabel,
+    closeTimeLabel,
+    windowLabel,
+    istClockHHMM,
+    closedMessage
+  };
+}
+
 function normalizeStoreSettingsPayload(raw, prev = {}) {
   const baseDefaults = {
     storeName: 'Nutrolix',
@@ -616,6 +697,10 @@ function normalizeStoreSettingsPayload(raw, prev = {}) {
     payuIsLive: true,
     codEnabled: true,
     codChargePercent: 5,
+    healthyFoodTimingEnabled: true,
+    healthyFoodOpenTime: '09:00',
+    healthyFoodCloseTime: '23:00',
+    healthyFoodClosedMessage: '',
     cloudinaryCloudName: 'muy6zdcd',
     cloudinaryPreset: 'ml_default',
     cloudinaryApiKey: '',
@@ -667,10 +752,31 @@ function normalizeStoreSettingsPayload(raw, prev = {}) {
           : (safePrev.codFeePercent !== undefined ? safePrev.codFeePercent : safePrev.codCostPercent))));
   const resolvedCodChargePercent = Math.min(50, parseNonNegativeAmount(rawCodPctCandidate, 5));
 
+  const resolvedHealthyTimingEnabled = safeRaw.healthyFoodTimingEnabled !== undefined
+    ? Boolean(safeRaw.healthyFoodTimingEnabled)
+    : (merged.healthyFoodTimingEnabled !== false);
+  const resolvedHealthyOpenTime = normalizeClockHHMM(
+    safeRaw.healthyFoodOpenTime !== undefined ? safeRaw.healthyFoodOpenTime : safePrev.healthyFoodOpenTime,
+    '09:00'
+  );
+  const resolvedHealthyCloseTime = normalizeClockHHMM(
+    safeRaw.healthyFoodCloseTime !== undefined ? safeRaw.healthyFoodCloseTime : safePrev.healthyFoodCloseTime,
+    '23:00'
+  );
+  const resolvedHealthyClosedMessage = String(
+    safeRaw.healthyFoodClosedMessage !== undefined
+      ? safeRaw.healthyFoodClosedMessage
+      : (safePrev.healthyFoodClosedMessage || '')
+  ).trim().slice(0, 280);
+
   merged.isOpen = resolvedOpen;
   merged.storeOpen = resolvedOpen;
   merged.codEnabled = resolvedCod;
   merged.codChargePercent = resolvedCodChargePercent;
+  merged.healthyFoodTimingEnabled = resolvedHealthyTimingEnabled;
+  merged.healthyFoodOpenTime = resolvedHealthyOpenTime;
+  merged.healthyFoodCloseTime = resolvedHealthyCloseTime;
+  merged.healthyFoodClosedMessage = resolvedHealthyClosedMessage;
   merged.freeDeliveryAbove = resolvedFree;
   merged.freeDeliveryThreshold = resolvedFree;
   merged.maharashtraDeliveryFee = resolvedMhFee;
@@ -807,21 +913,31 @@ function compactOrderSummary(o) {
 const ADMIN_RING_SILENCE_STATE = {
   lastSilencedAt: 0,
   lastSilencedOrderId: '',
-  silencedOrderIds: []
+  silencedOrderIds: [],
+  lastSyncAtMs: 0,
+  syncPromise: null
 };
 
-function recordAdminRingSilenceLocal(orderId = '', silencedAtMs = Date.now()) {
+function recordAdminRingSilenceLocal(orderId = '', silencedAtMs = Date.now(), extraOrderIds = []) {
   const ts = Number(silencedAtMs) > 0 ? Number(silencedAtMs) : Date.now();
   if (ts > ADMIN_RING_SILENCE_STATE.lastSilencedAt) {
     ADMIN_RING_SILENCE_STATE.lastSilencedAt = ts;
   }
-  const cleanId = String(orderId || '').trim();
-  if (cleanId) {
-    ADMIN_RING_SILENCE_STATE.lastSilencedOrderId = cleanId;
-    const filtered = ADMIN_RING_SILENCE_STATE.silencedOrderIds.filter((id) => id !== cleanId);
-    filtered.unshift(cleanId);
-    ADMIN_RING_SILENCE_STATE.silencedOrderIds = filtered.slice(0, 30);
+  const incomingIds = [
+    String(orderId || '').trim(),
+    ...(Array.isArray(extraOrderIds) ? extraOrderIds.map((x) => String(x || '').trim()) : [])
+  ].filter(Boolean);
+
+  if (incomingIds.length > 0) {
+    if (String(orderId || '').trim()) {
+      ADMIN_RING_SILENCE_STATE.lastSilencedOrderId = String(orderId || '').trim();
+    } else if (!ADMIN_RING_SILENCE_STATE.lastSilencedOrderId) {
+      ADMIN_RING_SILENCE_STATE.lastSilencedOrderId = incomingIds[0];
+    }
+    const merged = Array.from(new Set([...incomingIds, ...ADMIN_RING_SILENCE_STATE.silencedOrderIds]));
+    ADMIN_RING_SILENCE_STATE.silencedOrderIds = merged.slice(0, 40);
   }
+  ADMIN_RING_SILENCE_STATE.lastSyncAtMs = Date.now();
 }
 
 function hydrateAdminRingSilenceFromFeedDoc(feedDoc) {
@@ -838,10 +954,64 @@ function hydrateAdminRingSilenceFromFeedDoc(feedDoc) {
       const arr = JSON.parse(feedDoc.silencedOrderIdsJson);
       if (Array.isArray(arr)) {
         const merged = Array.from(new Set([...arr.map((x) => String(x || '').trim()).filter(Boolean), ...ADMIN_RING_SILENCE_STATE.silencedOrderIds]));
-        ADMIN_RING_SILENCE_STATE.silencedOrderIds = merged.slice(0, 30);
+        ADMIN_RING_SILENCE_STATE.silencedOrderIds = merged.slice(0, 40);
       }
     } catch (_) {}
   }
+}
+
+async function syncSilenceStateFromFirestore({ force = false, maxAgeMs = 1200 } = {}) {
+  if (nutrolixCore.isFirestoreQuotaExhausted()) return ADMIN_RING_SILENCE_STATE;
+  const age = Date.now() - (ADMIN_RING_SILENCE_STATE.lastSyncAtMs || 0);
+  if (!force && age < maxAgeMs) {
+    return ADMIN_RING_SILENCE_STATE;
+  }
+  if (ADMIN_RING_SILENCE_STATE.syncPromise) {
+    try { await ADMIN_RING_SILENCE_STATE.syncPromise; } catch (_) {}
+    return ADMIN_RING_SILENCE_STATE;
+  }
+  ADMIN_RING_SILENCE_STATE.syncPromise = (async () => {
+    try {
+      const silenceDoc = await nutrolixCore.firestoreGetFirstAvailable('catalogStore/admin_ring_silence');
+      if (silenceDoc) {
+        hydrateAdminRingSilenceFromFeedDoc(silenceDoc);
+      } else {
+        const feedDoc = await nutrolixCore.firestoreGetFirstAvailable('catalogStore/latest_orders_feed');
+        if (feedDoc) hydrateAdminRingSilenceFromFeedDoc(feedDoc);
+      }
+      ADMIN_RING_SILENCE_STATE.lastSyncAtMs = Date.now();
+    } catch (_) {
+    } finally {
+      ADMIN_RING_SILENCE_STATE.syncPromise = null;
+    }
+  })();
+  try { await ADMIN_RING_SILENCE_STATE.syncPromise; } catch (_) {}
+  return ADMIN_RING_SILENCE_STATE;
+}
+
+function collectActiveOrderIdsForSilence(explicitOrderId = '', extraOrderIds = []) {
+  const idSet = new Set();
+  const cleanExplicit = String(explicitOrderId || '').trim();
+  if (cleanExplicit) idSet.add(cleanExplicit);
+  if (Array.isArray(extraOrderIds)) {
+    extraOrderIds.forEach((x) => {
+      const clean = String(x || '').trim();
+      if (clean) idSet.add(clean);
+    });
+  }
+  const activePool = [
+    ...(Array.isArray(LIVE_ORDERS_FEED_CACHE.val) ? LIVE_ORDERS_FEED_CACHE.val : []),
+    ...(Array.isArray(ORDERS_MEM_CACHE.val) ? ORDERS_MEM_CACHE.val.slice(0, 30) : [])
+  ];
+  for (const o of activePool) {
+    if (!o || typeof o !== 'object') continue;
+    const oid = String(o.orderId || o.id || '').trim();
+    if (!oid) continue;
+    const st = String(o.status || '').toLowerCase();
+    const isActive = !st || st.includes('placed') || st.includes('confirm') || st.includes('new') || st.includes('pending') || st.includes('accept') || st.includes('prepar');
+    if (isActive) idSet.add(oid);
+  }
+  return Array.from(idSet).slice(0, 35);
 }
 
 function buildLivePollHeadersWithSilence(baseHeaders) {
@@ -849,7 +1019,7 @@ function buildLivePollHeadersWithSilence(baseHeaders) {
     ...baseHeaders,
     'Access-Control-Expose-Headers': 'X-Nutrolix-Silenced-At, X-Nutrolix-Silenced-Orders',
     'X-Nutrolix-Silenced-At': String(ADMIN_RING_SILENCE_STATE.lastSilencedAt || 0),
-    'X-Nutrolix-Silenced-Orders': ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 15).join(',')
+    'X-Nutrolix-Silenced-Orders': ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 25).join(',')
   };
 }
 
@@ -1359,6 +1529,56 @@ async function findOutOfStockItemsInCart(items = []) {
     if (hit && !blocked.includes(hit)) blocked.push(hit);
   }
   return blocked;
+}
+
+async function findHealthyFoodItemsInCart(items = []) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const productsFile = path.join(PUBLIC_DIR, 'data', 'nutrition_products.json');
+  const foodFile = path.join(PUBLIC_DIR, 'data', 'healthy_food_menu.json');
+  const [productsRaw, mealsRaw] = await Promise.all([
+    readCatalogDocOrFallback('nutrition_products', productsFile, []).catch(() => []),
+    readCatalogDocOrFallback('healthy_food_menu', foodFile, []).catch(() => [])
+  ]);
+
+  const packagedIds = new Set();
+  const packagedNames = new Set();
+  if (Array.isArray(productsRaw)) {
+    productsRaw.forEach((entry) => {
+      if (!entry || typeof entry !== 'object') return;
+      const id = String(entry.id || '').trim().toLowerCase();
+      const nm = String(entry.name || entry.title || '').trim().toLowerCase();
+      if (id) packagedIds.add(id);
+      if (nm) packagedNames.add(nm);
+    });
+  }
+
+  const foodById = new Map();
+  const foodByName = new Map();
+  if (Array.isArray(mealsRaw)) {
+    mealsRaw.forEach((entry) => {
+      if (!entry || typeof entry !== 'object') return;
+      const id = String(entry.id || '').trim();
+      const nm = String(entry.name || entry.title || '').trim();
+      if (id) foodById.set(id.toLowerCase(), nm || id);
+      if (nm) foodByName.set(nm.toLowerCase(), nm);
+    });
+  }
+
+  const matched = [];
+  for (const it of items) {
+    if (!it || typeof it !== 'object') continue;
+    const idKey = String(it.id || '').trim().toLowerCase();
+    const nmKey = String(it.title || it.name || it.mealName || '').trim().toLowerCase();
+    const displayNm = String(it.title || it.name || it.mealName || it.id || 'Healthy Food Meal').trim();
+    const fromFoodCatalog = (idKey && foodById.get(idKey)) || (nmKey && foodByName.get(nmKey));
+    const explicitlyPackaged = (idKey && packagedIds.has(idKey)) || (nmKey && packagedNames.has(nmKey));
+    const hasFoodFlag = Boolean(it.isFood === true || String(it.type || '').trim().toLowerCase() === 'healthy_food');
+    if (fromFoodCatalog || (hasFoodFlag && !explicitlyPackaged)) {
+      const label = fromFoodCatalog || displayNm;
+      if (label && !matched.includes(label)) matched.push(label);
+    }
+  }
+  return matched;
 }
 
 function normalizeHeroMedia(hero) {
@@ -2346,7 +2566,7 @@ async function dispatchPushToAdmins({ orderId = '', title = '', message = '', to
 }
 
 // Broadcast cross-device STOP_RING command to all registered Admin devices so tapping/silencing on one phone silences every phone instantly!
-async function dispatchSilenceToAdmins({ orderId = '', silencedAt = Date.now(), senderDeviceId = '', reason = 'admin_acknowledged' } = {}) {
+async function dispatchSilenceToAdmins({ orderId = '', silencedOrderIds = [], silencedAt = Date.now(), senderDeviceId = '', reason = 'admin_acknowledged' } = {}) {
   const tokensFile = path.join(PUBLIC_DIR, 'data', 'notification_tokens.json');
   const localTokens = safeReadJson(tokensFile, []);
   const candidates = [];
@@ -2372,6 +2592,9 @@ async function dispatchSilenceToAdmins({ orderId = '', silencedAt = Date.now(), 
   const deadFcm = [];
   let sentCount = 0;
   const cleanSender = String(senderDeviceId || '').trim();
+  const silencedCsv = Array.isArray(silencedOrderIds)
+    ? silencedOrderIds.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 25).join(',')
+    : '';
 
   await Promise.all(candidates.map(async (rec) => {
     const fcmTok = rec.fcmToken || (rec.token && !String(rec.token).startsWith('http') ? rec.token : '');
@@ -2387,6 +2610,7 @@ async function dispatchSilenceToAdmins({ orderId = '', silencedAt = Date.now(), 
           action: 'STOP_RING',
           role: 'admin',
           orderId: String(orderId || ''),
+          silencedOrderIds: silencedCsv,
           silencedAt: String(Number(silencedAt) || Date.now()),
           senderDeviceId: cleanSender,
           reason: String(reason || 'admin_acknowledged')
@@ -2401,6 +2625,53 @@ async function dispatchSilenceToAdmins({ orderId = '', silencedAt = Date.now(), 
     await pruneDeadNotificationTargets([], deadFcm, []).catch(() => {});
   }
   return { sentCount, targetCount: seenFcm.size };
+}
+
+async function persistAndBroadcastAdminSilence({ orderId = '', extraOrderIds = [], senderDeviceId = '', reason = 'admin_acknowledged', silencedAt = Date.now() } = {}) {
+  const ts = Number(silencedAt) > 0 ? Number(silencedAt) : Date.now();
+  const cleanOrderId = String(orderId || '').trim().slice(0, 64);
+  const allSilencedIds = collectActiveOrderIdsForSilence(cleanOrderId, extraOrderIds);
+  const resolvedPrimaryId = cleanOrderId || allSilencedIds[0] || '';
+
+  recordAdminRingSilenceLocal(resolvedPrimaryId, ts, allSilencedIds);
+
+  const silencePayload = {
+    key: 'admin_ring_silence',
+    lastSilencedAt: ADMIN_RING_SILENCE_STATE.lastSilencedAt,
+    lastSilencedOrderId: ADMIN_RING_SILENCE_STATE.lastSilencedOrderId || resolvedPrimaryId || '',
+    silencedOrderIdsJson: JSON.stringify(ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 40)),
+    lastReason: String(reason || 'admin_acknowledged').slice(0, 64),
+    senderDeviceId: String(senderDeviceId || '').slice(0, 128),
+    updatedAt: new Date(ts).toISOString(),
+    updatedAtMillis: ts
+  };
+
+  const [pushRes] = await Promise.all([
+    Promise.race([
+      dispatchSilenceToAdmins({
+        orderId: resolvedPrimaryId,
+        silencedOrderIds: ADMIN_RING_SILENCE_STATE.silencedOrderIds,
+        silencedAt: ts,
+        senderDeviceId,
+        reason
+      }).catch((err) => ({ sentCount: 0, error: err.message })),
+      new Promise((resolve) => setTimeout(() => resolve({ sentCount: 0, timedOut: true }), 3500))
+    ]),
+    nutrolixCore.firestorePatchBothDbs('catalogStore/admin_ring_silence', silencePayload).catch(() => null),
+    nutrolixCore.firestorePatchBothDbs('catalogStore/latest_orders_feed', {
+      lastSilencedAt: ADMIN_RING_SILENCE_STATE.lastSilencedAt,
+      lastSilencedOrderId: ADMIN_RING_SILENCE_STATE.lastSilencedOrderId || resolvedPrimaryId || '',
+      silencedOrderIdsJson: JSON.stringify(ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 40)),
+      updatedAtMillis: ts
+    }).catch(() => null)
+  ]);
+
+  return {
+    orderId: resolvedPrimaryId,
+    silencedAt: ADMIN_RING_SILENCE_STATE.lastSilencedAt,
+    silencedOrderIds: ADMIN_RING_SILENCE_STATE.silencedOrderIds,
+    broadcast: pushRes
+  };
 }
 
 
@@ -4936,14 +5207,15 @@ const server = http.createServer(async (req, res) => {
             }));
             return;
           }
-          // Enforce live Admin COD payment mode setting (block COD orders when COD is disabled)
+          // Enforce live Admin COD payment mode + Healthy Food Store Open-Close Timing
           const rawPayMethod = String(order.paymentMethod || '').toLowerCase();
           const isCodRequest = (/cod|cash/.test(rawPayMethod) && !/payu|online|upi|card|net.?bank/.test(rawPayMethod));
-          if (isCodRequest) {
+          const healthyFoodCartItems = await findHealthyFoodItemsInCart(order.items);
+          if (isCodRequest || healthyFoodCartItems.length > 0) {
             const settingsFile = path.join(PUBLIC_DIR, 'data', 'store_settings.json');
             const liveRawSettings = await readCatalogDocOrFallback('store_settings', settingsFile, {}, { forceFresh: true });
             const liveSettings = normalizeStoreSettingsPayload(liveRawSettings, {});
-            if (liveSettings.codEnabled === false) {
+            if (isCodRequest && liveSettings.codEnabled === false) {
               res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
               res.end(JSON.stringify({
                 success: false,
@@ -4951,6 +5223,20 @@ const server = http.createServer(async (req, res) => {
                 error: 'Cash on Delivery (COD) is currently disabled. Please select Online Payment to complete your order.'
               }));
               return;
+            }
+            if (healthyFoodCartItems.length > 0) {
+              const timingStatus = evaluateHealthyFoodTimingStatus(liveSettings);
+              if (!timingStatus.isOpenNow) {
+                res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+                res.end(JSON.stringify({
+                  success: false,
+                  code: 'HEALTHY_FOOD_CLOSED',
+                  healthyFoodItems: healthyFoodCartItems,
+                  healthyFoodStatus: timingStatus,
+                  error: timingStatus.closedMessage
+                }));
+                return;
+              }
             }
           }
           // Authoritative server-side pricing & admin-only coupon enforcement (never trust client discount)
@@ -5299,7 +5585,7 @@ const server = http.createServer(async (req, res) => {
 
   // Cross-Device Admin Order Ringtone Silence Broadcast Endpoint
   // When ANY Admin device taps the order notification or clicks Silence Bell, this immediately broadcasts
-  // a high-priority data-only FCM STOP_RING push to ALL Admin devices AND persists silence metadata on latest_orders_feed (0 extra poll reads!).
+  // a high-priority data-only FCM STOP_RING push to ALL Admin devices AND persists silence metadata on admin_ring_silence + latest_orders_feed!
   if (reqPath === '/api/admin/silence-order-ring' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => {
@@ -5309,32 +5595,21 @@ const server = http.createServer(async (req, res) => {
       try {
         const payload = JSON.parse(body || '{}');
         const orderId = String(payload.orderId || payload.id || '').trim().slice(0, 64);
+        const extraOrderIds = Array.isArray(payload.silencedOrderIds) ? payload.silencedOrderIds : [];
         const senderDeviceId = String(payload.deviceId || payload.senderDeviceId || '').trim().slice(0, 128);
         const reason = String(payload.reason || 'admin_acknowledged').trim().slice(0, 64);
-        const silencedAt = Date.now();
-
-        recordAdminRingSilenceLocal(orderId, silencedAt);
-
-        const [pushRes] = await Promise.all([
-          Promise.race([
-            dispatchSilenceToAdmins({ orderId, silencedAt, senderDeviceId, reason })
-              .catch((err) => ({ sentCount: 0, error: err.message })),
-            new Promise((resolve) => setTimeout(() => resolve({ sentCount: 0, timedOut: true }), 3500))
-          ]),
-          nutrolixCore.firestorePatchBothDbs('catalogStore/latest_orders_feed', {
-            lastSilencedAt: ADMIN_RING_SILENCE_STATE.lastSilencedAt,
-            lastSilencedOrderId: ADMIN_RING_SILENCE_STATE.lastSilencedOrderId || '',
-            silencedOrderIdsJson: JSON.stringify(ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 30)),
-            updatedAtMillis: silencedAt
-          }).catch(() => null)
-        ]);
+        const result = await persistAndBroadcastAdminSilence({
+          orderId,
+          extraOrderIds,
+          senderDeviceId,
+          reason,
+          silencedAt: Date.now()
+        });
 
         res.writeHead(200, buildLivePollHeadersWithSilence(NO_STORE_JSON_HEADERS));
         res.end(JSON.stringify({
           success: true,
-          orderId,
-          silencedAt,
-          broadcast: pushRes
+          ...result
         }));
       } catch (err) {
         res.writeHead(500, NO_STORE_JSON_HEADERS);
@@ -5344,12 +5619,31 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Ultra-fast cross-device silence status endpoint (checked rapidly while ringing on any Admin device)
+  if (reqPath === '/api/admin/ring-silence-status' && req.method === 'GET') {
+    try {
+      await syncSilenceStateFromFirestore({ maxAgeMs: 900 });
+      res.writeHead(200, buildLivePollHeadersWithSilence(NO_STORE_JSON_HEADERS));
+      res.end(JSON.stringify({
+        success: true,
+        lastSilencedAt: ADMIN_RING_SILENCE_STATE.lastSilencedAt || 0,
+        lastSilencedOrderId: ADMIN_RING_SILENCE_STATE.lastSilencedOrderId || '',
+        silencedOrderIds: ADMIN_RING_SILENCE_STATE.silencedOrderIds.slice(0, 40)
+      }));
+    } catch (err) {
+      res.writeHead(500, NO_STORE_JSON_HEADERS);
+      res.end(JSON.stringify({ success: false, error: err.message }));
+    }
+    return;
+  }
+
   // Ultra-low-read 1-document polling endpoint for Admin App ring service & Admin Panel live delta watcher
-  // Cost: 0 Firestore reads on 15s cache hit, or AT MOST 1 single document read (catalogStore/latest_orders_feed) regardless of total order count!
+  // Cost: ALWAYS checks fresh cross-device silence state, while serving cached order feed within 30s TTL!
   if (reqPath === '/api/admin/live-orders-poll' && req.method === 'GET') {
     // Trigger background live AWB courier status sync (debounced every 5 min, zero latency impact)
     liveShipmentSync.syncAllActiveAwbOrders(getLiveShipmentSyncDeps(), { force: false }).catch(() => {});
     try {
+      await syncSilenceStateFromFirestore({ maxAgeMs: 1200 });
       if (Array.isArray(LIVE_ORDERS_FEED_CACHE.val) && (Date.now() - LIVE_ORDERS_FEED_CACHE.ts) < LIVE_ORDERS_FEED_TTL_MS) {
         res.writeHead(200, buildLivePollHeadersWithSilence(NO_STORE_JSON_HEADERS));
         res.end(JSON.stringify(LIVE_ORDERS_FEED_CACHE.val));
@@ -5677,7 +5971,12 @@ const server = http.createServer(async (req, res) => {
         const [fsRes] = await Promise.all([
           nutrolixCore.firestorePatchBothDbs(`orders/${orderId}`, patchPayload),
           persistOrderTrackingSlugMapping(updatedOrder).catch(() => null),
-          publishLatestOrdersFeed(orders).catch(() => null)
+          publishLatestOrdersFeed(orders).catch(() => null),
+          persistAndBroadcastAdminSilence({
+            orderId,
+            reason: `order_status_${normStatus.key || 'updated'}`,
+            silencedAt: Date.now()
+          }).catch(() => null)
         ]);
 
         const copy = nutrolixCore.buildOrderStatusNotificationCopy(
@@ -5971,6 +6270,11 @@ const server = http.createServer(async (req, res) => {
           const remainingLocal = safeReadJson(path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json'), [])
             .filter(o => o && o.id !== orderId && o.orderId !== orderId);
           await publishLatestOrdersFeed(remainingLocal);
+          await persistAndBroadcastAdminSilence({
+            orderId,
+            reason: 'order_deleted',
+            silencedAt: Date.now()
+          });
         } catch (_) {}
 
         res.writeHead(200, deleteHeaders);
@@ -6542,6 +6846,26 @@ const server = http.createServer(async (req, res) => {
             error: `Sorry, "${oosPayuItems.join(', ')}" is currently Out of Stock. Please remove it from your cart to continue.`
           }));
           return;
+        }
+
+        // Enforce Healthy Food Store Open-Close Timing ONLY when Healthy Food items are in cart (Packaged products remain 24x7)
+        const healthyFoodPayuItems = await findHealthyFoodItemsInCart(Array.isArray(orderData.items) ? orderData.items : []);
+        if (healthyFoodPayuItems.length > 0) {
+          const settingsFile = path.join(PUBLIC_DIR, 'data', 'store_settings.json');
+          const liveRawSettings = await readCatalogDocOrFallback('store_settings', settingsFile, {}, { forceFresh: true });
+          const liveSettings = normalizeStoreSettingsPayload(liveRawSettings, {});
+          const timingStatus = evaluateHealthyFoodTimingStatus(liveSettings);
+          if (!timingStatus.isOpenNow) {
+            res.writeHead(400, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+            res.end(JSON.stringify({
+              success: false,
+              code: 'HEALTHY_FOOD_CLOSED',
+              healthyFoodItems: healthyFoodPayuItems,
+              healthyFoodStatus: timingStatus,
+              error: timingStatus.closedMessage
+            }));
+            return;
+          }
         }
 
         // Authoritative server-side price & coupon verification (blocks unauthorized or expired discounts)
@@ -9117,15 +9441,16 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Unified Store Settings (Announcement, Delivery Fee, Free Delivery Threshold, Cloudinary, PayU)
+  // Unified Store Settings (Announcement, Delivery Fee, Free Delivery Threshold, Healthy Food Timing, Cloudinary, PayU)
   if (reqPath === '/api/settings' || reqPath === '/api/store-settings') {
     const settingsFile = path.join(PUBLIC_DIR, 'data', 'store_settings.json');
     if (req.method === 'GET') {
       const forceFresh = String((parsedUrl.query && (parsedUrl.query.fresh || parsedUrl.query.admin)) || '') === '1';
       const stored = await readCatalogDocOrFallback('store_settings', settingsFile, {}, { forceFresh });
       const normalized = normalizeStoreSettingsPayload(stored, {});
+      const healthyFoodStatus = evaluateHealthyFoodTimingStatus(normalized);
       res.writeHead(200, getStorefrontCacheHeaders(parsedUrl));
-      res.end(JSON.stringify({ ...normalized, success: true, settings: normalized }));
+      res.end(JSON.stringify({ ...normalized, healthyFoodStatus, success: true, settings: normalized }));
       return;
     } else if (req.method === 'POST') {
       let body = '';
@@ -9136,8 +9461,9 @@ const server = http.createServer(async (req, res) => {
           const prev = await readCatalogDocStrictForWrite('store_settings', settingsFile, {});
           const merged = normalizeStoreSettingsPayload(payload, prev);
           await writeCatalogDocAndLocal('store_settings', settingsFile, merged);
+          const healthyFoodStatus = evaluateHealthyFoodTimingStatus(merged);
           res.writeHead(200, NO_STORE_JSON_HEADERS);
-          res.end(JSON.stringify({ ...merged, success: true, settings: merged }));
+          res.end(JSON.stringify({ ...merged, healthyFoodStatus, success: true, settings: merged }));
         } catch (err) {
           res.writeHead(err.statusCode || 400, NO_STORE_JSON_HEADERS);
           res.end(JSON.stringify({ error: err.message }));

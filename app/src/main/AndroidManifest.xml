@@ -102,6 +102,11 @@
             android:exported="false" />
 
         <receiver
+            android:name=".receiver.AdminSilenceReceiver"
+            android:enabled="${adminLauncher}"
+            android:exported="false" />
+
+        <receiver
             android:name=".receiver.BootCompletedReceiver"
             android:enabled="${adminLauncher}"
             android:exported="true">

@@ -215,7 +215,10 @@ class FirestoreService(
               payuEnabled = snapshot.getBoolean("payuEnabled") ?: true,
               payuIsLive = snapshot.getBoolean("payuIsLive") ?: true,
               payuMerchantKey = snapshot.getString("payuMerchantKey") ?: "",
-              payuMerchantSalt = snapshot.getString("payuMerchantSalt") ?: ""
+              payuMerchantSalt = snapshot.getString("payuMerchantSalt") ?: "",
+              healthyFoodTimingEnabled = snapshot.getBoolean("healthyFoodTimingEnabled") ?: true,
+              healthyFoodOpenTime = snapshot.getString("healthyFoodOpenTime")?.takeIf { it.isNotBlank() } ?: "09:00",
+              healthyFoodCloseTime = snapshot.getString("healthyFoodCloseTime")?.takeIf { it.isNotBlank() } ?: "23:00"
             )
             onUpdate(settings)
             Log.d(TAG, "Store settings updated live from Firestore: isOpen=${settings.isOpen}")
@@ -239,7 +242,10 @@ class FirestoreService(
         "payuEnabled" to settings.payuEnabled,
         "payuIsLive" to settings.payuIsLive,
         "payuMerchantKey" to settings.payuMerchantKey,
-        "payuMerchantSalt" to settings.payuMerchantSalt
+        "payuMerchantSalt" to settings.payuMerchantSalt,
+        "healthyFoodTimingEnabled" to settings.healthyFoodTimingEnabled,
+        "healthyFoodOpenTime" to settings.healthyFoodOpenTime,
+        "healthyFoodCloseTime" to settings.healthyFoodCloseTime
       )
       firestore.collection("settings").document("store_config").set(data, SetOptions.merge()).await()
       Log.d(TAG, "Store settings synced to Firestore successfully")

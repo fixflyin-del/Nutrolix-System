@@ -165,7 +165,10 @@ data class StoreSettings(
   val payuEnabled: Boolean = true,
   val payuIsLive: Boolean = true,
   val payuMerchantKey: String = "",
-  val payuMerchantSalt: String = ""
+  val payuMerchantSalt: String = "",
+  val healthyFoodTimingEnabled: Boolean = true,
+  val healthyFoodOpenTime: String = "09:00",
+  val healthyFoodCloseTime: String = "23:00"
 )
 
 enum class DiscountType(val label: String) {

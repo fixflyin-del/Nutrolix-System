@@ -298,11 +298,11 @@
         </p>
       </div>
       <div class="flex items-center space-x-3 shrink-0">
-        <div class="p-3 bg-white/10 backdrop-blur-xs rounded-2xl border border-emerald-300/25 flex items-center space-x-3 text-xs shadow-sm">
-          <i class="fa-solid fa-clock text-amber-400 text-lg"></i>
+        <div id="heroKitchenStatusCard" class="p-3 bg-white/10 backdrop-blur-xs rounded-2xl border border-emerald-300/25 flex items-center space-x-3 text-xs shadow-sm transition-colors">
+          <i id="heroKitchenStatusIcon" class="fa-solid fa-clock text-amber-400 text-lg"></i>
           <div>
-            <div class="font-bold text-white">Delivery Time: 30-40 Mins</div>
-            <div class="text-[10px] text-lime-200">Live Kitchen Active • FSSAI Lic. 21526024003044</div>
+            <div id="heroKitchenStatusTitle" class="font-bold text-white">Open Daily: 9:00 AM – 11:00 PM IST</div>
+            <div id="heroKitchenStatusSub" class="text-[10px] text-lime-200">Delivery 30-40 Mins • FSSAI Lic. 21526024003044</div>
           </div>
         </div>
       </div>
@@ -348,6 +348,28 @@
 
   <!-- Main Menu Grid -->
   <main class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-6 flex-1 w-full">
+
+    <!-- Healthy Food Store Closed Banner (Only shown outside Admin-configured hours) -->
+    <div id="healthyFoodClosedBanner" class="hidden mb-5 rounded-2xl bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 border border-rose-200 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 border border-rose-200">
+          <i class="fa-solid fa-clock text-base"></i>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-sm sm:text-base font-black text-rose-900">Healthy Food Kitchen is Currently Closed</h2>
+            <span id="healthyFoodClosedWindowPill" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white text-rose-800 border border-rose-200">Open 9:00 AM – 11:00 PM IST</span>
+          </div>
+          <p id="healthyFoodClosedBannerText" class="text-xs font-semibold text-slate-700 mt-1">
+            Fresh Healthy Food orders are accepted daily from 9:00 AM to 11:00 PM IST. Packaged Wellness Products remain open 24×7!
+          </p>
+        </div>
+      </div>
+      <a href="shop.html" class="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-nutro-forest hover:bg-nutro-dark text-white text-xs font-black shadow-sm transition">
+        <span>Shop 24×7 Packaged Products</span>
+        <i class="fa-solid fa-arrow-right text-[10px] text-lime-300"></i>
+      </a>
+    </div>
     
     <!-- Dishes Grid (2-column on mobile, 4-column on desktop) -->
     <div id="foodMenuGrid" class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
@@ -404,8 +426,8 @@
             <i class="fa-solid fa-circle-exclamation"></i>
           </div>
           <div>
-            <div class="text-xs font-black uppercase tracking-wide text-rose-800">Currently Out of Stock</div>
-            <div class="text-[11px] font-medium text-rose-700">This dish is temporarily unavailable from our kitchen today.</div>
+            <div id="modalDishOutOfStockTitle" class="text-xs font-black uppercase tracking-wide text-rose-800">Currently Out of Stock</div>
+            <div id="modalDishOutOfStockDesc" class="text-[11px] font-medium text-rose-700">This dish is temporarily unavailable from our kitchen today.</div>
           </div>
         </div>
 
@@ -1298,9 +1320,118 @@
       }
     };
 
+    function normalizeFoodClockHHMM(raw, fallback) {
+      const m = String(raw || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+      if (!m) return fallback;
+      const hh = Number(m[1]);
+      const mm = Number(m[2]);
+      if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return fallback;
+      return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+    }
+
+    function formatFoodClock12h(hhmm) {
+      const clean = normalizeFoodClockHHMM(hhmm, '09:00');
+      const parts = clean.split(':');
+      const hh = Number(parts[0]);
+      const mm = Number(parts[1]);
+      const period = hh >= 12 ? 'PM' : 'AM';
+      const h12 = (hh % 12) === 0 ? 12 : (hh % 12);
+      return `${h12}:${String(mm).padStart(2, '0')} ${period}`;
+    }
+
+    function getNutrolixStoreSettingsForFood() {
+      try {
+        const s = JSON.parse(localStorage.getItem('nutrolix_store_settings') || '{}');
+        return (s && typeof s === 'object') ? s : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function evaluateHealthyFoodTimingStatus(settingsOverride = null) {
+      const s = settingsOverride || getNutrolixStoreSettingsForFood();
+      const enabled = s.healthyFoodTimingEnabled !== undefined ? Boolean(s.healthyFoodTimingEnabled) : true;
+      const openTime = normalizeFoodClockHHMM(s.healthyFoodOpenTime, '09:00');
+      const closeTime = normalizeFoodClockHHMM(s.healthyFoodCloseTime, '23:00');
+      const openTimeLabel = formatFoodClock12h(openTime);
+      const closeTimeLabel = formatFoodClock12h(closeTime);
+      const windowLabel = `${openTimeLabel} – ${closeTimeLabel} IST`;
+
+      const istDate = new Date(Date.now() + (330 * 60 * 1000));
+      const istMinutes = (istDate.getUTCHours() * 60) + istDate.getUTCMinutes();
+      const oh = Number(openTime.split(':')[0]);
+      const om = Number(openTime.split(':')[1]);
+      const ch = Number(closeTime.split(':')[0]);
+      const cm = Number(closeTime.split(':')[1]);
+      const openMins = (oh * 60) + om;
+      const closeMins = (ch * 60) + cm;
+
+      let isOpenNow = true;
+      if (enabled && openMins !== closeMins) {
+        isOpenNow = openMins < closeMins
+          ? (istMinutes >= openMins && istMinutes < closeMins)
+          : (istMinutes >= openMins || istMinutes < closeMins);
+      }
+
+      const customMsg = String(s.healthyFoodClosedMessage || '').trim();
+      const closedMessage = customMsg ||
+        `Healthy Food Store is currently closed. Fresh Healthy Food orders are accepted daily from ${openTimeLabel} to ${closeTimeLabel} IST. Packaged products remain available 24×7!`;
+
+      return {
+        timingEnabled: enabled,
+        isOpenNow,
+        openTime,
+        closeTime,
+        openTimeLabel,
+        closeTimeLabel,
+        windowLabel,
+        closedMessage
+      };
+    }
+
+    function updateHealthyFoodTimingBanner(statusOverride = null) {
+      const st = statusOverride || evaluateHealthyFoodTimingStatus();
+      const heroCard = document.getElementById('heroKitchenStatusCard');
+      const heroIcon = document.getElementById('heroKitchenStatusIcon');
+      const heroTitle = document.getElementById('heroKitchenStatusTitle');
+      const heroSub = document.getElementById('heroKitchenStatusSub');
+
+      if (heroCard && heroIcon && heroTitle && heroSub) {
+        if (!st.timingEnabled) {
+          heroCard.className = 'p-3 bg-white/10 backdrop-blur-xs rounded-2xl border border-emerald-300/25 flex items-center space-x-3 text-xs shadow-sm transition-colors';
+          heroIcon.className = 'fa-solid fa-clock text-amber-400 text-lg';
+          heroTitle.textContent = 'Delivery Time: 30-40 Mins';
+          heroSub.textContent = 'Live Kitchen Open 24×7 • FSSAI Lic. 21526024003044';
+        } else if (st.isOpenNow) {
+          heroCard.className = 'p-3 bg-white/10 backdrop-blur-xs rounded-2xl border border-emerald-300/35 flex items-center space-x-3 text-xs shadow-sm transition-colors';
+          heroIcon.className = 'fa-solid fa-clock text-lime-300 text-lg';
+          heroTitle.textContent = `Open Now: ${st.windowLabel}`;
+          heroSub.textContent = 'Delivery 30-40 Mins • FSSAI Lic. 21526024003044';
+        } else {
+          heroCard.className = 'p-3 bg-rose-950/70 backdrop-blur-xs rounded-2xl border border-rose-300/50 flex items-center space-x-3 text-xs shadow-sm transition-colors';
+          heroIcon.className = 'fa-solid fa-clock text-rose-300 text-lg';
+          heroTitle.textContent = `Closed • Opens ${st.openTimeLabel}`;
+          heroSub.textContent = `Hours: ${st.windowLabel} • Packaged Store Open 24×7`;
+        }
+      }
+
+      const closedBanner = document.getElementById('healthyFoodClosedBanner');
+      const closedPill = document.getElementById('healthyFoodClosedWindowPill');
+      const closedText = document.getElementById('healthyFoodClosedBannerText');
+      if (closedBanner) {
+        closedBanner.classList.toggle('hidden', st.isOpenNow);
+      }
+      if (closedPill) closedPill.textContent = `Open ${st.windowLabel}`;
+      if (closedText) closedText.textContent = st.closedMessage;
+      return st;
+    }
+
     function renderFoodMenu() {
       const container = document.getElementById('foodMenuGrid');
       if (!container) return;
+
+      const timingStatus = updateHealthyFoodTimingBanner();
+      const isKitchenClosed = !timingStatus.isOpenNow;
 
       const activeList = getLiveHealthyFoodMenu();
       const filtered = currentCategory === 'All' 
@@ -1387,6 +1518,14 @@
                       </button>
                       ${qty > 0 ? `<button onclick="changeFoodQuantity('${item.id}', -1)" title="Remove from cart" class="w-7 h-7 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center text-[10px] font-black transition"><i class="fa-solid fa-trash"></i></button>` : ''}
                     </div>
+                  ` : (isKitchenClosed ? `
+                    <div class="flex items-center space-x-1">
+                      <button type="button" disabled title="${timingStatus.closedMessage.replace(/"/g, '&quot;')}" class="bg-amber-50 text-amber-800 border border-amber-200 text-[10px] sm:text-[11px] font-black px-2.5 py-1.5 rounded-xl cursor-not-allowed flex items-center space-x-1">
+                        <i class="fa-solid fa-clock text-[9px]"></i>
+                        <span>Closed</span>
+                      </button>
+                      ${qty > 0 ? `<button onclick="changeFoodQuantity('${item.id}', -1)" title="Remove from cart" class="w-7 h-7 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center text-[10px] font-black transition"><i class="fa-solid fa-trash"></i></button>` : ''}
+                    </div>
                   ` : (qty > 0 ? `
                     <div class="flex items-center space-x-1.5 bg-nutro-forest text-white rounded-xl px-2 py-1 shadow-sm text-xs font-black">
                       <button onclick="changeFoodQuantity('${item.id}', -1)" class="w-6 h-6 flex items-center justify-center hover:bg-emerald-800 rounded-lg transition">-</button>
@@ -1398,7 +1537,7 @@
                       <i class="fa-solid fa-plus text-[10px]"></i>
                       <span>Add</span>
                     </button>
-                  `)}
+                  `))}
                 </div>
               </div>
             </div>
@@ -1744,11 +1883,15 @@
 
       updateModalPriceAndQty();
 
-      // Apply Out of Stock visual highlight & disable ordering inside modal
+      // Apply Out of Stock or Store Closed visual highlight & disable ordering inside modal
       const isDishOutOfStock = (dish.inStock === false) || String(dish.stockStatus || '').trim().toLowerCase() === 'out of stock';
+      const timingStatus = evaluateHealthyFoodTimingStatus();
+      const isKitchenClosed = !timingStatus.isOpenNow;
       const modalImgEl = document.getElementById('modalDishImage');
       const modalOosOverlay = document.getElementById('modalDishOutOfStockOverlay');
       const modalOosBanner = document.getElementById('modalDishOutOfStockBanner');
+      const modalOosTitle = document.getElementById('modalDishOutOfStockTitle');
+      const modalOosDesc = document.getElementById('modalDishOutOfStockDesc');
       const modalStepperEl = document.getElementById('modalDishQtyStepper');
       const modalAddBtnEl = document.getElementById('modalDishAddToCartBtn');
       if (modalImgEl) {
@@ -1756,13 +1899,26 @@
         modalImgEl.classList.toggle('opacity-75', isDishOutOfStock);
       }
       if (modalOosOverlay) modalOosOverlay.classList.toggle('hidden', !isDishOutOfStock);
-      if (modalOosBanner) modalOosBanner.classList.toggle('hidden', !isDishOutOfStock);
-      if (modalStepperEl) modalStepperEl.classList.toggle('hidden', isDishOutOfStock);
+      if (modalOosBanner) {
+        modalOosBanner.classList.toggle('hidden', !isDishOutOfStock && !isKitchenClosed);
+        if (isDishOutOfStock) {
+          if (modalOosTitle) modalOosTitle.textContent = 'Currently Out of Stock';
+          if (modalOosDesc) modalOosDesc.textContent = 'This dish is temporarily unavailable from our kitchen today.';
+        } else if (isKitchenClosed) {
+          if (modalOosTitle) modalOosTitle.textContent = `Healthy Food Kitchen Closed (${timingStatus.windowLabel})`;
+          if (modalOosDesc) modalOosDesc.textContent = timingStatus.closedMessage;
+        }
+      }
+      if (modalStepperEl) modalStepperEl.classList.toggle('hidden', isDishOutOfStock || isKitchenClosed);
       if (modalAddBtnEl) {
         if (isDishOutOfStock) {
           modalAddBtnEl.disabled = true;
           modalAddBtnEl.className = 'bg-rose-50 text-rose-700 border-2 border-rose-200 font-black text-xs sm:text-sm px-5 py-3 rounded-xl cursor-not-allowed flex items-center space-x-2';
           modalAddBtnEl.innerHTML = '<i class="fa-solid fa-ban"></i><span>Out of Stock</span>';
+        } else if (isKitchenClosed) {
+          modalAddBtnEl.disabled = true;
+          modalAddBtnEl.className = 'bg-amber-50 text-amber-800 border-2 border-amber-200 font-black text-xs sm:text-sm px-5 py-3 rounded-xl cursor-not-allowed flex items-center space-x-2';
+          modalAddBtnEl.innerHTML = `<i class="fa-solid fa-clock"></i><span>Closed • Opens ${timingStatus.openTimeLabel}</span>`;
         } else {
           modalAddBtnEl.disabled = false;
           modalAddBtnEl.className = 'bg-nutro-forest hover:bg-nutro-dark text-white font-black text-xs sm:text-sm px-6 py-3 rounded-xl transition shadow-md flex items-center space-x-2 active:scale-95';
@@ -1837,6 +1993,11 @@
         alert('This dish is currently Out of Stock.');
         return;
       }
+      const timingStatus = evaluateHealthyFoodTimingStatus();
+      if (!timingStatus.isOpenNow) {
+        alert(timingStatus.closedMessage);
+        return;
+      }
 
       const { basePrice, addonsTotal, unitTotal, unitMrp, variantLabel, selectedAddons } = getModalUnitPricing();
       const addonKey = selectedAddons.map(a => a.name).sort().join('|');
@@ -1890,6 +2051,13 @@
       if (delta > 0 && isOutOfStock) {
         alert('This dish is currently Out of Stock.');
         return;
+      }
+      if (delta > 0) {
+        const timingStatus = evaluateHealthyFoodTimingStatus();
+        if (!timingStatus.isOpenNow) {
+          alert(timingStatus.closedMessage);
+          return;
+        }
       }
 
       const hasCustom = (foodItem.variants && foodItem.variants.length > 0) || (foodItem.addons && foodItem.addons.length > 0);
@@ -2024,6 +2192,8 @@
       }
 
       const cart = JSON.parse(localStorage.getItem('nutrolix_store_cart') || '[]');
+      const timingStatus = evaluateHealthyFoodTimingStatus();
+      const isKitchenClosed = !timingStatus.isOpenNow;
 
       container.innerHTML = results.map(dish => {
         const safeDishId = String(dish.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -2058,6 +2228,13 @@
                 <button type="button" disabled class="px-2.5 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-[10px] font-black cursor-not-allowed">
                   Out of Stock
                 </button>
+              ` : (isKitchenClosed ? `
+                <div class="flex items-center space-x-1">
+                  <button type="button" disabled class="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg text-[10px] font-black cursor-not-allowed">
+                    Closed
+                  </button>
+                  ${qty > 0 ? `<button onclick="event.stopPropagation(); window.changeFoodQuantity('${safeDishId}', -1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);" class="w-6 h-6 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center text-xs font-black">-</button>` : ''}
+                </div>
               ` : (qty > 0 ? `
                 <div class="flex items-center space-x-1.5 bg-nutro-forest text-white rounded-lg p-0.5 px-1.5 text-xs font-black">
                   <button onclick="event.stopPropagation(); window.changeFoodQuantity('${safeDishId}', -1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);" class="w-5 h-5 flex items-center justify-center hover:bg-white/20 rounded">-</button>
@@ -2068,7 +2245,7 @@
                 <button onclick="event.stopPropagation(); ${hasCustom ? `window.openFoodDetailFromSearch('${safeDishId}')` : `window.changeFoodQuantity('${safeDishId}', 1); window.handleFoodSearch(document.getElementById('foodSearchInput').value);`}" class="px-3 py-1 bg-nutro-forest hover:bg-nutro-dark text-white rounded-lg text-xs font-black shadow-sm transition active:scale-95">
                   + Add
                 </button>
-              `)}
+              `))}
             </div>
           </div>
         `;
@@ -2097,10 +2274,28 @@
       throw lastErr || new Error('Fetch failed');
     }
 
+    function syncLiveFoodStoreTiming() {
+      const host = window.NUTROLIX_API_HOST || '';
+      if (window.location.protocol === 'file:' && !host) {
+        updateHealthyFoodTimingBanner();
+        return;
+      }
+      fetch(`${host}/api/settings?fresh=1&_t=${Date.now()}`, { cache: 'no-store' })
+        .then(r => r && r.ok ? r.json().catch(() => null) : null)
+        .then(sData => {
+          if (sData && typeof sData === 'object') {
+            try { localStorage.setItem('nutrolix_store_settings', JSON.stringify(sData)); } catch (_) {}
+            renderFoodMenu();
+          }
+        })
+        .catch(() => {});
+    }
+
     function syncLiveFoodCatalog() {
       const host = window.NUTROLIX_API_HOST || '';
       if (window.location.protocol === 'file:' && !host) return;
       loadDynamicCategories();
+      syncLiveFoodStoreTiming();
       fetchFoodJsonWithRetry(host + '/api/food-menu', 3, 15000)
         .then(meals => {
           if (Array.isArray(meals) && meals.length > 0) {
@@ -2132,14 +2327,25 @@
       updateCartBadges();
       syncLiveFoodCatalog();
 
-      window.addEventListener('pageshow', (e) => { if (e.persisted) syncLiveFoodCatalog(); });
+      window.addEventListener('pageshow', () => syncLiveFoodCatalog());
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncLiveFoodCatalog(); });
+      window.addEventListener('focus', () => syncLiveFoodStoreTiming());
+
+      if (!window.__foodTimingTicker) {
+        window.__foodTimingTicker = setInterval(() => {
+          if (document.visibilityState === 'visible') {
+            renderFoodMenu();
+          }
+        }, 30000);
+      }
 
       // Cross-tab live sync with Admin Panel
       window.addEventListener('storage', (e) => {
         if (e.key === 'nutrolix_healthy_food' || e.key === 'nutrolix_food_categories') {
           renderFoodMenu();
           loadDynamicCategories();
+        } else if (e.key === 'nutrolix_store_settings') {
+          renderFoodMenu();
         }
       });
     });
