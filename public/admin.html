@@ -5594,8 +5594,9 @@
         const awbCode = String(order.trackingNumber || order.awb || '').trim();
         const hasAwb = Boolean(awbCode);
         const isAutoTracked = hasAwb && (st === 'In Transit' || st === 'Out for Delivery' || st === 'Delivery Failed');
-        const trackOrigin = (window.location && /^https?:/i.test(window.location.origin)) ? window.location.origin : 'https://www.nutrolix.com';
-        const trackOrderUrl = `${trackOrigin}/track/${encodeURIComponent(order.id)}`;
+        const trackOrigin = (window.location && /^https?:/i.test(window.location.origin)) ? window.location.origin : 'https://nutrolix.in';
+        const trackRef = String(order.trackingSlug || order.id || order.orderId || '').trim();
+        const trackOrderUrl = `${trackOrigin}/track/${encodeURIComponent(trackRef)}`;
 
         let cardAccent = 'border-l-emerald-500 border-slate-200';
         let statusPill = '<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-100 text-rose-700 border border-rose-200"><span class="w-1.5 h-1.5 rounded-full bg-rose-600 animate-ping"></span>NEW ORDER</span>';
@@ -6298,7 +6299,8 @@
       const customerName = order.customer?.name || 'Valued Customer';
       const stNorm = window.normalizeOrderStatus(order.status || 'New');
       const statusDisplay = stNorm === 'New' ? 'Confirmed' : stNorm;
-      const trackingLink = `https://nutrolix.in/orders.html?orderId=${encodeURIComponent(order.id)}`;
+      const trackRef = String(order.trackingSlug || order.id || order.orderId || '').trim();
+      const trackingLink = `https://nutrolix.in/track/${encodeURIComponent(trackRef)}`;
       const trackingMsg = order.trackingNumber ? `\n🚚 *Courier:* ${order.courierName || 'Partner'} | *AWB:* ${order.trackingNumber}` : '';
 
       let sentConfirmedSet = {};
@@ -6336,7 +6338,7 @@
         const payStatusLow = String(order.paymentStatus || '').toLowerCase();
         const isUnpaidCod = /cod|cash/i.test(payMethodLow) && !/payu|online|upi|card|net.?bank/i.test(payMethodLow) && !Boolean(order.codPaidOnline || order.codPaidCash) && !/^(paid|success|successful|completed|captured)\b/i.test(payStatusLow);
         const codPayUrl = order.codPaymentLink || (isUnpaidCod ? `https://nutrolix.in/pay-cod/${encodeURIComponent(order.id)}` : '');
-        const trackPortalUrl = `https://nutrolix.in/track/${encodeURIComponent(order.id)}`;
+        const trackPortalUrl = trackingLink;
         text = isUnpaidCod && codPayUrl
           ? `Hello *${customerName}*,\n🎉 Your Nutrolix Order *#${order.id}* has been *Delivered*! Enjoy your healthy Nutrolix nutrition 💚\n\n📦 *Track / View Order:* ${trackPortalUrl}\n💳 *Pay Now (₹${Math.round(Number(order.grandTotal || order.total || 0))}):* ${codPayUrl}`
           : `Hello *${customerName}*,\n🎉 Your Nutrolix Order *#${order.id}* has been *Delivered*! Enjoy your healthy Nutrolix meal 💚\n🔗 Track / View Order: ${trackPortalUrl}`;

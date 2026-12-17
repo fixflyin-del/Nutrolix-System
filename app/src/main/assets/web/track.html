@@ -75,12 +75,22 @@
     </div>
 
     <!-- Error / Not Found State -->
-    <div id="trackErrorBox" class="hidden bg-rose-50 rounded-3xl border border-rose-200 p-6 text-center space-y-2.5">
+    <div id="trackErrorBox" class="hidden bg-rose-50 rounded-3xl border border-rose-200 p-6 text-center space-y-3">
       <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-xl">
         <i class="fa-solid fa-box-open"></i>
       </div>
       <h2 id="trackErrorTitle" class="text-base font-black text-rose-900">Shipment Not Found</h2>
       <p id="trackErrorMsg" class="text-xs text-rose-700 max-w-md mx-auto">Please double-check your Order ID or AWB number and try again.</p>
+      <div class="pt-1 flex flex-wrap items-center justify-center gap-2.5">
+        <button type="button" id="btnRetryTrack" onclick="window.refreshCurrentTracking()" class="px-4 py-2 rounded-xl bg-nutro-forest hover:bg-nutro-dark text-white text-xs font-extrabold transition cursor-pointer inline-flex items-center gap-1.5">
+          <i class="fa-solid fa-rotate text-[11px]"></i>
+          <span>Retry Tracking</span>
+        </button>
+        <a href="/orders" class="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 text-nutro-forest border border-emerald-200 text-xs font-extrabold transition inline-flex items-center gap-1.5">
+          <i class="fa-solid fa-bag-shopping text-[11px]"></i>
+          <span>My Orders</span>
+        </a>
+      </div>
     </div>
 
     <!-- Clean Native Real-Time Shipment Tracking Result (Shown automatically with ZERO AWB input when tracking an order!) -->
@@ -617,7 +627,7 @@
       }
 
       function normalizeClientTrackingInput(raw) {
-        let s = String(raw || '').trim();
+        let s = String(raw || '').trim().replace(/^['"*`]+|['"*`]+$/g, '').trim();
         if (!s) return '';
         try {
           for (let i = 0; i < 2; i++) {
@@ -640,10 +650,11 @@
             }
           } catch (_) {}
         }
-        return s.replace(/^#+/, '').replace(/\/+$/, '').trim();
+        s = s.split('?')[0].split('#').filter(Boolean).pop() || s;
+        return s.replace(/^#+/, '').replace(/\/+$/, '').replace(/^['"*`]+|['"*`]+$/g, '').trim();
       }
 
-      async function lookupTracking(query) {
+      async function lookupTracking(query, retryCount = 0) {
         const clean = normalizeClientTrackingInput(query);
         if (!clean) return;
         lastTrackedQuery = clean;
@@ -654,19 +665,29 @@
           const paramName = /^ntx1-/i.test(clean) ? 'slug' : 'id';
           const res = await fetch(`${host}/api/shipment-track?${paramName}=${encodeURIComponent(clean)}`, { cache: 'no-store' });
           const data = await res.json().catch(() => ({}));
+          if ((res.status === 503 || res.status >= 500) && retryCount < 1) {
+            await new Promise((r) => setTimeout(r, 650));
+            return lookupTracking(clean, retryCount + 1);
+          }
           if (!res.ok || !data.success) {
             const titleEl = document.getElementById('trackErrorTitle');
             if (titleEl) {
-              titleEl.textContent = res.status === 403 ? 'Invalid Tracking Link' : 'Shipment Not Found';
+              if (res.status === 403) titleEl.textContent = 'Invalid Tracking Link';
+              else if (res.status === 503 || res.status >= 500) titleEl.textContent = 'Temporary Connection Issue';
+              else titleEl.textContent = 'Shipment Not Found';
             }
             showState('error', data.error || 'We could not find an order or AWB matching "' + clean + '".');
             return;
           }
           renderTrackingData(data);
         } catch (err) {
+          if (retryCount < 1) {
+            await new Promise((r) => setTimeout(r, 650));
+            return lookupTracking(clean, retryCount + 1);
+          }
           const titleEl = document.getElementById('trackErrorTitle');
           if (titleEl) titleEl.textContent = 'Connection Issue';
-          showState('error', 'Unable to reach Nutrolix tracking server right now. Please try again in a moment.');
+          showState('error', 'Unable to reach Nutrolix tracking server right now. Please tap Retry Tracking.');
         }
       }
 
@@ -695,7 +716,8 @@
       if (!initialQuery) {
         const pathMatch = window.location.pathname.match(/^\/track(?:ing)?\/(.+)$/i);
         if (pathMatch && pathMatch[1]) {
-          initialQuery = pathMatch[1];
+          const rawTail = pathMatch[1].replace(/\/+$/, '');
+          initialQuery = /^https?:\/\//i.test(rawTail) ? rawTail : rawTail.split('/')[0];
         }
       }
       initialQuery = normalizeClientTrackingInput(initialQuery);

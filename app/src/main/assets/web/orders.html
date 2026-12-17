@@ -710,7 +710,7 @@
 
     async function loadGuestOrderTracking(orderId, silent = false) {
       const cleanId = String(orderId || '').trim();
-      if (!/^[A-Za-z0-9_-]{4,40}$/.test(cleanId)) {
+      if (!/^[A-Za-z0-9_.-]{4,140}$/.test(cleanId)) {
         window.openOrdersSignInGate();
         return;
       }
@@ -770,7 +770,7 @@
 
       if (!user) {
         if (firestoreOrdersUnsub) { try { firestoreOrdersUnsub(); } catch (_) {} firestoreOrdersUnsub = null; }
-        if (pendingQueryOrderId && /^[A-Za-z0-9_-]{4,40}$/.test(pendingQueryOrderId.trim())) {
+        if (pendingQueryOrderId && /^[A-Za-z0-9_.-]{4,140}$/.test(pendingQueryOrderId.trim())) {
           loadGuestOrderTracking(pendingQueryOrderId.trim());
           return;
         }
@@ -1120,7 +1120,7 @@
       window.__activeTrackedOrderObj = order;
       const trackBtn = document.getElementById('btnOpenLiveCourierTrack');
       if (trackBtn) {
-        const trackSlug = String(ordIdText || order.trackingNumber || '').trim();
+        const trackSlug = String(order.trackingSlug || ordIdText || order.trackingNumber || '').trim();
         trackBtn.href = trackSlug ? ('/track/' + encodeURIComponent(trackSlug)) : '/track';
       }
       if (typeof window.loadInlineLiveShipmentTracking === 'function') {

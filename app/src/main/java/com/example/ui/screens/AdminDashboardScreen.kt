@@ -1928,7 +1928,7 @@ $itemsSummary
 *Delivery Address:*
 📍 ${order.deliveryAddress}
 ${if (order.specialInstructions.isNotBlank()) "*Instructions:* ${order.specialInstructions}\n" else ""}
-Track Live: https://nutrolix.in
+Track Live: https://nutrolix.in/track/${java.net.URLEncoder.encode(order.id.ifBlank { order.orderNumber }, "UTF-8")}
   """.trimIndent()
 
   try {
@@ -1956,7 +1956,7 @@ fun sendCustomerStatusWhatsApp(context: android.content.Context, order: Order, n
   val cleanPhone = order.customerPhone.filter { it.isDigit() }
   val targetPhone = if (cleanPhone.length == 10) "91$cleanPhone" else cleanPhone
 
-  val trackingUrl = "https://nutrolix.in/orders.html?orderId=${java.net.URLEncoder.encode(order.orderNumber, "UTF-8")}"
+  val trackingUrl = "https://nutrolix.in/track/${java.net.URLEncoder.encode(order.id.ifBlank { order.orderNumber }, "UTF-8")}"
   val message = when (newStatus) {
     OrderStatus.CONFIRMED -> {
       """

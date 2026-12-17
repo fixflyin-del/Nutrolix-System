@@ -559,7 +559,9 @@ class FirestoreService(
     try {
       val data = mutableMapOf<String, Any>(
         "id" to order.id,
+        "orderId" to order.id,
         "orderNumber" to order.orderNumber,
+        "trackingUrl" to "https://nutrolix.in/track/${order.id}",
         "customerName" to order.customerName,
         "customerEmail" to order.customerEmail,
         "customerPhone" to order.customerPhone,

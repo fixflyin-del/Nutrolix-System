@@ -1,1 +1,28 @@
-[]
+[
+  {
+    "id": "notif_ORD-898755_confirmed",
+    "dedupKey": "notif_ORD-898755_confirmed",
+    "uid": "phone_9876543210",
+    "orderId": "ORD-898755",
+    "status": "Order Confirmed",
+    "type": "ORDER_UPDATE",
+    "title": "Nutrolix – Order Confirmed!",
+    "message": "Your Nutrolix Order #ORD-898755 has been Confirmed and queued for preparation.",
+    "customerPhone": "9876543210",
+    "customerEmail": "",
+    "url": "/orders.html?orderId=ORD-898755",
+    "read": false,
+    "timestamp": "2026-12-17T12:25:41.865Z",
+    "targetedDevices": 0,
+    "deliveryStatus": [
+      {
+        "channel": "in_app_inbox",
+        "targetId": "phone_9876543210",
+        "state": "accepted",
+        "statusCode": 0,
+        "permanentFailure": false,
+        "detail": "NO_TOKENS_REGISTERED_INBOX_ONLY"
+      }
+    ]
+  }
+]

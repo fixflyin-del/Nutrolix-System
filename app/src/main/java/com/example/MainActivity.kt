@@ -142,9 +142,21 @@ class MainActivity : ComponentActivity() {
     val orderId = intent.getStringExtra("order_id") ?: ""
     val navigateTo = intent.getStringExtra("navigate_to") ?: ""
     val openUrl = intent.getStringExtra("open_url") ?: ""
+    val intentUri = intent.data
+    val dataHost = intentUri?.host?.lowercase() ?: ""
+    val dataPath = intentUri?.encodedPath ?: ""
+    val dataQuery = intentUri?.encodedQuery?.let { if (it.isNotBlank()) "?$it" else "" } ?: ""
 
     return when {
-      orderId.isNotBlank() -> "${LIVE_SERVER_URL.trimEnd('/')}/orders.html?orderId=${Uri.encode(orderId)}"
+      intentUri != null &&
+        (dataHost == "nutrolix.in" || dataHost == "www.nutrolix.in") &&
+        (dataPath.startsWith("/track") || dataPath.startsWith("/orders") || dataPath.startsWith("/pay-cod")) ->
+        "${LIVE_SERVER_URL.trimEnd('/')}$dataPath$dataQuery"
+      openUrl.startsWith("https://nutrolix.in", ignoreCase = true) ||
+        openUrl.startsWith("https://www.nutrolix.in", ignoreCase = true) -> openUrl
+      openUrl.startsWith("/track") || openUrl.startsWith("/tracking") || openUrl.startsWith("/pay-cod") ->
+        "${LIVE_SERVER_URL.trimEnd('/')}$openUrl"
+      orderId.isNotBlank() -> "${LIVE_SERVER_URL.trimEnd('/')}/track/${Uri.encode(orderId)}"
       openUrl.contains("orders.html") -> {
         val q = openUrl.substringAfter("?", "")
         "${LIVE_SERVER_URL.trimEnd('/')}/orders.html" + if (q.isNotBlank()) "?$q" else ""
@@ -1013,10 +1025,23 @@ fun NutrolixSupplementBrandApp(
 
                 // Offline local asset fallback navigation routing only when running from file://
                 if (url.startsWith("file://")) {
-                  val query = Uri.parse(url).query
+                  val parsedFileUri = Uri.parse(url)
+                  val filePath = parsedFileUri.path ?: ""
+                  val query = parsedFileUri.query
                   val suffix = if (!query.isNullOrBlank()) "?$query" else ""
+                  val trackTail = when {
+                    filePath.startsWith("/tracking/") -> filePath.removePrefix("/tracking/").trim('/')
+                    filePath.startsWith("/track/") -> filePath.removePrefix("/track/").trim('/')
+                    else -> ""
+                  }
+                  val trackSuffix = if (trackTail.isNotBlank()) {
+                    "?slug=${Uri.encode(trackTail)}" + if (!query.isNullOrBlank()) "&$query" else ""
+                  } else {
+                    suffix
+                  }
                   val mapped = when {
                     url == "file:///" || url == "file:///android_asset/web/" || url.endsWith("/index.html") || url.endsWith("/#") -> MainActivity.PRIMARY_APP_URL
+                    url.startsWith("file:///track") -> "file:///android_asset/web/track.html$trackSuffix"
                     url.startsWith("file:///food") -> "file:///android_asset/web/food.html$suffix"
                     url.startsWith("file:///shop") -> "file:///android_asset/web/shop.html$suffix"
                     url.startsWith("file:///cart") -> "file:///android_asset/web/cart.html$suffix"
