@@ -997,7 +997,7 @@ function hydrateAdminRingSilenceFromFeedDoc(feedDoc) {
   }
 }
 
-async function syncSilenceStateFromFirestore({ force = false, maxAgeMs = 1200 } = {}) {
+async function syncSilenceStateFromFirestore({ force = false, maxAgeMs = 1200, readFeed } = {}) {
   if (nutrolixCore.isFirestoreQuotaExhausted()) return ADMIN_RING_SILENCE_STATE;
   const age = Date.now() - (ADMIN_RING_SILENCE_STATE.lastSyncAtMs || 0);
   if (!force && age < maxAgeMs) {
@@ -1013,7 +1013,7 @@ async function syncSilenceStateFromFirestore({ force = false, maxAgeMs = 1200 } 
       if (silenceDoc) {
         hydrateAdminRingSilenceFromFeedDoc(silenceDoc);
       } else {
-        const feedDoc = await nutrolixCore.firestoreGetFirstAvailable('catalogStore/latest_orders_feed');
+        const feedDoc = await (readFeed ? readFeed() : nutrolixCore.firestoreGetFirstAvailable('catalogStore/latest_orders_feed'));
         if (feedDoc) hydrateAdminRingSilenceFromFeedDoc(feedDoc);
       }
       ADMIN_RING_SILENCE_STATE.lastSyncAtMs = Date.now();
@@ -6162,7 +6162,10 @@ const server = http.createServer(async (req, res) => {
     // Trigger background live AWB courier status sync (debounced every 5 min, zero latency impact)
     liveShipmentSync.syncAllActiveAwbOrders(getLiveShipmentSyncDeps(), { force: false }).catch(() => {});
     try {
-      await syncSilenceStateFromFirestore({ maxAgeMs: 1200 });
+      // A missing silence record also needs the feed. Only reuse this request's read.
+      let feedRead;
+      const readFeed = () => feedRead ??= nutrolixCore.firestoreGetFirstAvailable('catalogStore/latest_orders_feed');
+      await syncSilenceStateFromFirestore({ maxAgeMs: 1200, readFeed });
       if (Array.isArray(LIVE_ORDERS_FEED_CACHE.val) && (Date.now() - LIVE_ORDERS_FEED_CACHE.ts) < LIVE_ORDERS_FEED_TTL_MS) {
         res.writeHead(200, buildLivePollHeadersWithSilence(NO_STORE_JSON_HEADERS));
         res.end(JSON.stringify(LIVE_ORDERS_FEED_CACHE.val));
@@ -6172,7 +6175,7 @@ const server = http.createServer(async (req, res) => {
       let compact = null;
       // 1. Read ONLY 1 lightweight summary document (1 Firestore read instead of 200+!)
       try {
-        const feedDoc = await nutrolixCore.firestoreGetFirstAvailable('catalogStore/latest_orders_feed');
+        const feedDoc = await readFeed();
         hydrateAdminRingSilenceFromFeedDoc(feedDoc);
         if (feedDoc && feedDoc.dataJson) {
           const parsed = JSON.parse(feedDoc.dataJson);
@@ -8760,6 +8763,7 @@ const server = http.createServer(async (req, res) => {
           canonicalUid,
           phone: tokenPhone,
           extraProfile,
+          backgroundHydration: true,
           allowProfileOverride: Boolean(payload.allowProfileOverride)
         });
         invalidateUsersCache();

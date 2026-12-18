@@ -155,7 +155,18 @@
     }
   }
 
+  const pendingRegistrations = new Map();
   async function sendSubscriptionToBackend(subscription, extra = {}) {
+    const { uid, phone, email } = getCustomerInfo();
+    const key = JSON.stringify([uid, phone, email, extra.role, extra.platform, extra.fcmToken, subscription]);
+    if (pendingRegistrations.has(key)) return pendingRegistrations.get(key);
+    const pending = registerDeviceOnce(subscription, extra);
+    pendingRegistrations.set(key, pending);
+    try { return await pending; }
+    finally { pendingRegistrations.delete(key); }
+  }
+
+  async function registerDeviceOnce(subscription, extra) {
     try {
       const { uid, phone, email } = getCustomerInfo();
       const role = extra.role || (String(extra.platform || '').includes('admin') ? 'admin' : 'customer');
@@ -561,10 +572,16 @@
 
   // Background polling fallback for user-history when WebView/browser stays open (90s, visible tabs only; FCM/Firestore still instant)
   function initOrderNotificationSync() {
-    let firstPoll = true, nextCheck = 0, polling = false;
+    let firstPoll = true, nextCheck = 0, polling = false, lastAccount;
     setInterval(async () => {
       if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return;
       const { uid, phone, email } = getCustomerInfo();
+      const account = JSON.stringify([uid, phone, email]);
+      if (lastAccount !== account) {
+        lastAccount = account;
+        nextCheck = 0;
+        firstPoll = true;
+      }
       if ((!uid && !phone) || polling || Date.now() < nextCheck) return;
       if (uid && uid === liveUid && Date.now() - latestSnapshot < 300000) return;
       polling = true;
@@ -576,6 +593,8 @@
         const res = await fetch(getApiHost() + '/api/notifications/user-history?' + qs.toString(), { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
+        const current = getCustomerInfo();
+        if (account !== JSON.stringify([current.uid, current.phone, current.email])) return;
         const list = Array.isArray(data.notifications) ? data.notifications : [];
         if (list.length > 0) {
           window.dispatchEvent(new CustomEvent('nutrolix:notifications-updated', { detail: list }));
@@ -594,7 +613,7 @@
         firstPoll = false;
       } catch (_) {} finally {
         polling = false;
-        nextCheck = Date.now() + (latestSnapshot ? 270000 : 85000);
+        if (lastAccount === account) nextCheck = Date.now() + (latestSnapshot ? 270000 : 85000);
       }
     }, 90000);
   }
