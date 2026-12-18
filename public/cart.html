@@ -1478,14 +1478,19 @@
       return true;
     }
 
-    async function syncLiveCartConfig() {
+    let cartSyncBusy = false, cartSyncAt = 0;
+    async function syncLiveCartConfig(background = false) {
+      if (cartSyncBusy || (background && Date.now() - cartSyncAt < 85000)) return;
+      cartSyncBusy = true;
+      cartSyncAt = Date.now();
       try {
         const host = window.NUTROLIX_API_HOST || '';
         if (window.location.protocol === 'file:' && !host) return;
         const ts = Date.now();
+        const suffix = background ? '' : '?fresh=1&_t=' + ts;
         const [sRes, cRes] = await Promise.all([
-          fetch(`${host}/api/settings?fresh=1&_t=${ts}`, { cache: 'no-store' }).catch(() => null),
-          fetch(`${host}/api/coupons?fresh=1&_t=${ts}`, { cache: 'no-store' }).catch(() => null)
+          fetch(`${host}/api/settings${suffix}`, { cache: 'no-store' }).catch(() => null),
+          fetch(`${host}/api/coupons${suffix}`, { cache: 'no-store' }).catch(() => null)
         ]);
         let changed = false;
         if (sRes && sRes.ok) {
@@ -1511,7 +1516,7 @@
           renderSummary();
         }
         refreshCustomerCouponEligibility(false);
-      } catch (_) {}
+      } catch (_) {} finally { cartSyncBusy = false; }
     }
 
     const DEFAULT_APP10_COUPON = {
@@ -3879,7 +3884,7 @@
           const payuData = await payuRes.json().catch(() => ({}));
           if (payuData && payuData.code === 'HEALTHY_FOOD_CLOSED') {
             isExecutingOrderPlacement = false;
-            syncLiveCartConfig();
+            syncLiveCartConfig(true);
             if (typeof window.renderHealthyFoodClosedCartAlert === 'function') window.renderHealthyFoodClosedCartAlert();
             alert(payuData.error || 'Healthy Food Store is currently closed.');
             return;

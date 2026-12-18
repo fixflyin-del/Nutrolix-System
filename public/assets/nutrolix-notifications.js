@@ -525,9 +525,12 @@
   };
 
   // Attach Firebase foreground messaging & Firestore notifications listener
-  let activeNotifUnsub = null;
+  let activeNotifUnsub = null, liveUid = null, latestSnapshot = 0;
   function attachUserNotificationListeners() {
     const { uid } = getCustomerInfo();
+    if (activeNotifUnsub && uid === liveUid) return;
+    liveUid = uid;
+    latestSnapshot = 0;
     if (activeNotifUnsub) {
       try { activeNotifUnsub(); } catch (_) {}
       activeNotifUnsub = null;
@@ -536,6 +539,8 @@
     if (uid && window.NutrolixFirebase && typeof window.NutrolixFirebase.subscribeUserNotifications === 'function') {
       let initialSnapshotLoaded = false;
       activeNotifUnsub = window.NutrolixFirebase.subscribeUserNotifications(uid, (items) => {
+        if (uid !== liveUid) return;
+        latestSnapshot = Date.now();
         window.dispatchEvent(new CustomEvent('nutrolix:notifications-updated', { detail: items }));
         if (!initialSnapshotLoaded) {
           initialSnapshotLoaded = true;
@@ -556,11 +561,13 @@
 
   // Background polling fallback for user-history when WebView/browser stays open (90s, visible tabs only; FCM/Firestore still instant)
   function initOrderNotificationSync() {
-    let firstPoll = true;
+    let firstPoll = true, nextCheck = 0, polling = false;
     setInterval(async () => {
       if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return;
       const { uid, phone, email } = getCustomerInfo();
-      if (!uid && !phone) return;
+      if ((!uid && !phone) || polling || Date.now() < nextCheck) return;
+      if (uid && uid === liveUid && Date.now() - latestSnapshot < 300000) return;
+      polling = true;
       try {
         const qs = new URLSearchParams();
         if (uid) qs.set('uid', uid);
@@ -585,7 +592,10 @@
           }
         }
         firstPoll = false;
-      } catch (_) {}
+      } catch (_) {} finally {
+        polling = false;
+        nextCheck = Date.now() + (latestSnapshot ? 270000 : 85000);
+      }
     }, 90000);
   }
 

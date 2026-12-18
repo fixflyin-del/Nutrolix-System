@@ -81,6 +81,10 @@ class AdminOrderBackgroundService : Service() {
     private var firstSeenAtMs = 0L
     @Volatile
     private var isDirectPollInFlight = false
+    private var nextPollAt = 0L
+    private var failedPolls = 0
+    private var nextFullFallback = 0L
+    @Volatile private var lastNamedSnapshot = 0L
     @Volatile
     private var isSilencePollInFlight = false
 
@@ -321,26 +325,44 @@ class AdminOrderBackgroundService : Service() {
     }
 
     fun pollRemoteOrdersDirect(context: Context, sourceName: String = "http_poll") {
-      if (isDirectPollInFlight) return
-      isDirectPollInFlight = true
+      synchronized(stateLock) {
+        if (isDirectPollInFlight || SystemClock.elapsedRealtime() < nextPollAt) return
+        isDirectPollInFlight = true
+      }
+      var success = false
       val appCtx = context.applicationContext
       try {
         // 1. Primary ultra-fast compact endpoint
         val primaryOrders = fetchOrdersFromEndpoint(appCtx, LIVE_POLL_URL)
         if (primaryOrders != null) {
+          success = true
           processIncomingOrders(appCtx, primaryOrders, sourceName = "$sourceName:live_poll")
           return
         }
 
-        // 2. Fallback full orders endpoint if compact endpoint fails or returns non-200
+        // Avoid repeated full-history scans when the hosting service is unavailable.
+        if (SystemClock.elapsedRealtime() < nextFullFallback) return
+        nextFullFallback = SystemClock.elapsedRealtime() + 300_000L
         val fallbackOrders = fetchOrdersFromEndpoint(appCtx, FALLBACK_ORDERS_URL)
         if (fallbackOrders != null) {
+          success = true
           processIncomingOrders(appCtx, fallbackOrders, sourceName = "$sourceName:fallback_orders")
         }
       } catch (e: Exception) {
         Log.w(TAG, "Direct poll error ($sourceName): ${e.message}")
       } finally {
-        isDirectPollInFlight = false
+        synchronized(stateLock) {
+          val now = SystemClock.elapsedRealtime()
+          val live = lastNamedSnapshot > 0L && now - lastNamedSnapshot < 300_000L
+          failedPolls = if (success) 0 else minOf(4, failedPolls + 1)
+          val gap = when {
+            !success -> POLL_INTERVAL_MS * (1L shl failedPolls)
+            live -> 60_000L
+            else -> POLL_INTERVAL_MS
+          }
+          nextPollAt = now + gap - 1_000L
+          isDirectPollInFlight = false
+        }
       }
     }
 
@@ -708,12 +730,14 @@ class AdminOrderBackgroundService : Service() {
             .limit(20)
             .addSnapshotListener { snapshot, error ->
             if (error != null) {
-              Log.w(TAG, "Named Firestore listen notice: ${error.message}")
+                  lastNamedSnapshot = 0L
+                  Log.w(TAG, "Named Firestore listen notice: ${error.message}")
               return@addSnapshotListener
             }
             if (snapshot == null) return@addSnapshotListener
             val orders = snapshot.documents.mapNotNull { parseFirestoreDoc(it) }
-            processIncomingOrders(applicationContext, orders, sourceName = "named_firestore")
+                if (!snapshot.metadata.isFromCache) lastNamedSnapshot = SystemClock.elapsedRealtime()
+                processIncomingOrders(applicationContext, orders, sourceName = "named_firestore")
           }
         }
       } catch (e: Exception) {

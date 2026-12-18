@@ -4993,6 +4993,7 @@
     };
 
     window.loadPackagedOrders = async function() {
+      let ordersLoaded = false;
       window.purgeDummyCachedData();
       window.mergeAndRenderAllOrders(false);
 
@@ -5011,6 +5012,7 @@
           if (res && res.ok) {
             const data = await res.json();
             if (Array.isArray(data)) {
+              ordersLoaded = true;
               window.liveOrderBuckets[ep.key] = data;
             }
           }
@@ -5032,8 +5034,8 @@
         }
       }
 
-      // Build lightweight delta signature from currently rendered orders
-      window._lastOrderFeedSig = (window.packagedOrders || [])
+      // Seed once. Only compare compact feed responses after this point.
+      window._lastOrderFeedSig ??= (window.packagedOrders || [])
         .slice(0, 25)
         .map(o => `${o.id}:${o.status}:${o.timestampMs || 0}`)
         .join('|');
@@ -5054,7 +5056,11 @@
 
       // Smart 1-read background delta watcher (30s, pauses on hidden tabs, ONLY reloads full orders when a new order/status change occurs)
       if (!window.orderPollingTimer) {
-        window.checkLiveOrdersFeedDelta = async function() {
+        let pendingFeed = false, nextFeedAt = 0, failures = 0;
+        window.checkLiveOrdersFeedDelta = async function(resumed = false) {
+          if (pendingFeed || (!resumed && Date.now() < nextFeedAt) || document.hidden) return;
+          pendingFeed = true;
+          let success = false;
           if (typeof document !== 'undefined' && document.hidden) return;
           try {
             const host = window.NUTROLIX_API_HOST || '';
@@ -5069,6 +5075,7 @@
             const compact = await res.json();
             if (!Array.isArray(compact)) return;
 
+            success = true;
             const sig = compact
               .slice(0, 25)
               .map(o => `${o.id || o.orderId}:${o.status || ''}:${o.orderTimeMillis || o.timestamp || 0}`)
@@ -5088,10 +5095,13 @@
             }
 
             if (detectedNewOrder || (sig && sig !== window._lastOrderFeedSig)) {
-              window._lastOrderFeedSig = sig;
-              await window.loadPackagedOrders();
+              if (await window.loadPackagedOrders()) window._lastOrderFeedSig = sig;
             }
-          } catch (_) {}
+          } catch (_) {} finally {
+            pendingFeed = false;
+            failures = success ? 0 : Math.min(4, failures + 1);
+            nextFeedAt = Date.now() + (success ? (window.hasCompletedFirestoreInitialPoll ? 85000 : 25000) : 15000 * 2 ** failures);
+          }
         };
 
         window.orderPollingTimer = setInterval(() => {
@@ -5099,9 +5109,10 @@
         }, 30000);
 
         document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) window.checkLiveOrdersFeedDelta();
+          if (!document.hidden) window.checkLiveOrdersFeedDelta(true);
         });
       }
+      return ordersLoaded;
     };
 
     window.activeOrderSubTab = window.activeOrderSubTab || 'ongoing';
@@ -10141,6 +10152,7 @@
           window.hasCompletedFirestoreInitialPoll = true;
           window.mergeAndRenderAllOrders(triggerAlarm);
         }, err => {
+          window.hasCompletedFirestoreInitialPoll = false;
           console.warn("Firestore live order listener notice:", err?.message || err);
         });
       }
@@ -10527,7 +10539,7 @@
         const isPaymentsOpen = Boolean(tabEl && !tabEl.classList.contains('hidden'));
         if (!isPaymentsOpen) return;
         const elapsed = Date.now() - lastPaymentLedgerSyncAt;
-        if (elapsed >= 30000) {
+        if (elapsed >= 90000) {
           window.loadPaymentLedger(false);
         }
       }, 15000);
