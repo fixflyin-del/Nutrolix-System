@@ -7698,51 +7698,142 @@ const server = http.createServer(async (req, res) => {
       const pillColor = tone === 'rose' ? '#BE123C' : '#047857';
       return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>${escapeCodHtml(title)} – Nutrolix</title><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;box-sizing:border-box}.card{max-width:420px;width:100%;background:#fff;border-radius:24px;border:1px solid #E2E8F0;box-shadow:0 16px 40px -12px rgba(15,23,42,.12);overflow:hidden}.top{background:${bgAccent};color:#fff;padding:22px 24px;text-align:center}.body{padding:24px;text-align:center}.badge{display:inline-block;padding:6px 14px;border-radius:999px;background:${pillBg};color:${pillColor};font-weight:800;font-size:12px;margin-bottom:12px}.btn{display:inline-block;margin-top:18px;padding:13px 24px;border-radius:14px;background:#0F3E2E;color:#fff;text-decoration:none;font-weight:800;font-size:14px}</style></head><body><div class="card"><div class="top"><div style="font-weight:900;font-size:18px;letter-spacing:-.02em">NUTROLIX</div><div style="font-size:11px;opacity:.85;margin-top:2px">Secure COD Online Payment</div></div><div class="body"><span class="badge">${escapeCodHtml(title)}</span><h1 style="margin:0 0 8px;font-size:20px;font-weight:900">${escapeCodHtml(heading)}</h1><p style="margin:0;font-size:13px;line-height:1.5;color:#475569">${escapeCodHtml(message)}</p><a class="btn" href="${escapeCodHtml(btnHref)}">${escapeCodHtml(btnText)}</a></div></div></body></html>`;
     };
+    const renderCodMissingOrderPage = (heading, message, tone = 'amber') => {
+      const bgAccent = tone === 'rose' ? '#BE123C' : '#0F3E2E';
+      const pillBg = tone === 'rose' ? '#FFF1F2' : '#FEF3C7';
+      const pillColor = tone === 'rose' ? '#BE123C' : '#92400E';
+      return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Pay COD Order – Nutrolix</title><style>*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}.card{max-width:420px;width:100%;background:#fff;border-radius:24px;border:1px solid #E2E8F0;box-shadow:0 16px 40px -12px rgba(15,23,42,.12);overflow:hidden}.top{background:${bgAccent};color:#fff;padding:22px 24px;text-align:center}.body{padding:24px;text-align:center}.badge{display:inline-block;padding:6px 14px;border-radius:999px;background:${pillBg};color:${pillColor};font-weight:800;font-size:12px;margin-bottom:12px}.inp{width:100%;padding:13px 14px;border:1.5px solid #CBD5E1;border-radius:14px;font-size:14px;font-weight:700;text-align:center;margin-top:14px;outline:none}.inp:focus{border-color:#059669}.btn{display:block;width:100%;margin-top:12px;padding:13px 20px;border:0;border-radius:14px;background:#0F3E2E;color:#fff;text-decoration:none;font-weight:800;font-size:14px;cursor:pointer}.sub{display:inline-block;margin-top:14px;font-size:12px;font-weight:700;color:#047857;text-decoration:none}</style></head><body><div class="card"><div class="top"><div style="font-weight:900;font-size:18px;letter-spacing:-.02em">NUTROLIX</div><div style="font-size:11px;opacity:.85;margin-top:2px">Secure COD Online Payment</div></div><div class="body"><span class="badge">Enter Order ID</span><h1 style="margin:0 0 8px;font-size:20px;font-weight:900">${escapeCodHtml(heading)}</h1><p style="margin:0;font-size:13px;line-height:1.5;color:#475569">${escapeCodHtml(message)}</p><div id="savedCodWrap" style="display:none;margin-top:14px"><a id="savedCodBtn" class="btn" style="background:#059669" href="/orders.html">Pay Latest COD Order</a></div><form id="codLookupForm"><input id="codOrderInput" class="inp" type="text" placeholder="Enter Order ID (e.g. ORD-399254)" required autocomplete="off"><button type="submit" class="btn">Proceed to Pay Now</button></form><a class="sub" href="/orders.html">View My Orders →</a></div></div><script>(function(){try{var f=document.getElementById('codLookupForm');var inp=document.getElementById('codOrderInput');if(f){f.addEventListener('submit',function(e){e.preventDefault();var v=String(inp.value||'').trim().replace(/^#+/,'').replace(/[^A-Za-z0-9_.-]/g,'');if(v)window.location.href='/pay-cod/'+encodeURIComponent(v);});}var list=JSON.parse(localStorage.getItem('nutrolix_orders')||'[]');if(Array.isArray(list)){var codOrd=list.find(function(o){if(!o)return false;var pm=String(o.paymentMethod||'').toLowerCase();var ps=String(o.paymentStatus||'').toLowerCase();var st=String(o.status||'').toLowerCase();return /cod|cash/.test(pm)&&!/paid|success|completed/.test(ps)&&!st.includes('cancel')&&!(o.codPaidOnline||o.codPaidCash);});var oid=codOrd&&(codOrd.orderId||codOrd.id);if(oid){var w=document.getElementById('savedCodWrap');var b=document.getElementById('savedCodBtn');if(w&&b){var amt=Number(codOrd.grandTotal||codOrd.total||0);b.href='/pay-cod/'+encodeURIComponent(oid);b.textContent='Pay #' + oid + (amt>0?' (₹'+Math.round(amt)+')':'') + ' Now';w.style.display='block';}}}}catch(_){}})();</script></body></html>`;
+    };
     try {
       const queryObj = (parsedUrl && parsedUrl.query) || {};
-      const rawSlug = reqPath.startsWith('/pay-cod/')
-        ? decodeURIComponent(reqPath.slice('/pay-cod/'.length)).split('/')[0].trim()
-        : String(queryObj.orderId || queryObj.id || '').trim();
-      const safeOrderId = /^[A-Za-z0-9_-]{1,64}$/.test(rawSlug) ? rawSlug : '';
+      const rawTail = reqPath.startsWith('/pay-cod/')
+        ? reqPath.slice('/pay-cod/'.length).split('/')[0]
+        : String(queryObj.orderId || queryObj.id || queryObj.slug || '').trim();
+      const cleanedInput = trackingSlugUtil.extractCleanTrackingQuery(rawTail);
+      const isPlaceholder = !cleanedInput || /^[*?._-]+$/.test(cleanedInput) || /^\{+.*?\}+$/.test(cleanedInput) || /^(null|undefined|pay_slug|order_id)$/i.test(cleanedInput);
+
+      let safeOrderId = '';
+      if (!isPlaceholder) {
+        if (/^ntx1-/i.test(cleanedInput)) {
+          const slugCheck = trackingSlugUtil.verifySignedTrackingSlug(cleanedInput);
+          if (slugCheck.valid && slugCheck.orderId) {
+            safeOrderId = slugCheck.orderId;
+          } else {
+            const slugDoc = await nutrolixCore.firestoreGetFirstAvailable(`trackingSlugs/${cleanedInput}`).catch(() => null);
+            if (slugDoc && slugDoc.orderId) safeOrderId = String(slugDoc.orderId).trim();
+          }
+        } else if (/^[A-Za-z0-9_.-]{3,64}$/.test(cleanedInput)) {
+          safeOrderId = cleanedInput;
+        }
+      }
+
       const fromOrders = String(queryObj.from || '').trim().toLowerCase() === 'orders';
       const backHref = safeOrderId
         ? (fromOrders ? `/orders.html?orderId=${encodeURIComponent(safeOrderId)}` : `/track/${encodeURIComponent(safeOrderId)}`)
         : '/orders.html';
 
       if (!safeOrderId) {
-        res.writeHead(400, htmlHeaders);
-        res.end(renderCodNoticePage('Invalid Link', 'Order ID Missing', 'Please open the Pay Now button directly from your Nutrolix WhatsApp update or Order Tracking page.', 'View My Orders', '/orders.html', 'rose'));
+        res.writeHead(isPlaceholder ? 200 : 400, htmlHeaders);
+        res.end(renderCodMissingOrderPage('Complete Your COD Payment', 'Enter your Nutrolix Order ID below (example: ORD-399254) to pay securely via UPI, GPay, PhonePe, or Card.'));
         return;
       }
 
-      // Always prefer authoritative Firestore order record first so status/payment updates are never stale on Vercel
+      const candidateIds = Array.from(new Set([
+        safeOrderId,
+        safeOrderId.toUpperCase(),
+        safeOrderId.toLowerCase()
+      ].filter(Boolean)));
+      const matchesCodOrder = (o) => {
+        if (!o || typeof o !== 'object') return false;
+        const oid = String(o.orderId || o.id || '').trim().toLowerCase();
+        const ordNum = String(o.orderNumber || '').trim().toLowerCase();
+        const docId = String(o._docId || '').trim().toLowerCase();
+        const slug = String(o.trackingSlug || '').trim().toLowerCase();
+        const targetLow = safeOrderId.toLowerCase();
+        const rawLow = cleanedInput.toLowerCase();
+        return oid === targetLow || ordNum === targetLow || docId === targetLow || (slug && (slug === rawLow || slug === targetLow));
+      };
+
+      // Always prefer authoritative Firestore order record across BOTH DBs so status/payment updates are never stale on Vercel
       const ordersFile = path.join(PUBLIC_DIR, 'data', 'nutrition_orders.json');
       let order = null;
-      try {
-        order = await nutrolixCore.firestoreGetFirstAvailable(`orders/${safeOrderId}`);
-      } catch (_) {
-        order = null;
+      for (const cid of candidateIds) {
+        if (order) break;
+        try {
+          const hit = await nutrolixCore.firestoreGetFirstAvailable(`orders/${cid}`);
+          if (hit && (hit.orderId || hit.id || hit.orderNumber || hit.grandTotal !== undefined || hit.total !== undefined)) {
+            order = hit;
+          }
+        } catch (_) {}
       }
       if (!order && Array.isArray(ORDERS_MEM_CACHE.val)) {
-        order = ORDERS_MEM_CACHE.val.find(o => o.orderId === safeOrderId || o.id === safeOrderId) || null;
+        order = ORDERS_MEM_CACHE.val.find(matchesCodOrder) || null;
+      }
+      if (!order) {
+        try {
+          const feedRes = await nutrolixCore.firestoreGetFirstAvailableDetailed('catalogStore/latest_orders_feed');
+          if (feedRes && feedRes.found && feedRes.doc && feedRes.doc.dataJson) {
+            const parsedFeed = JSON.parse(feedRes.doc.dataJson);
+            if (Array.isArray(parsedFeed)) {
+              order = parsedFeed.find(matchesCodOrder) || null;
+            }
+          }
+        } catch (_) {}
       }
       if (!order) {
         try {
           const feedDoc = await readCatalogDocOrFallback('latest_orders_feed', ordersFile, []);
           const feedArr = Array.isArray(feedDoc) ? feedDoc : (feedDoc && Array.isArray(feedDoc.orders) ? feedDoc.orders : []);
-          order = feedArr.find(o => String(o.orderId || o.id || '').trim().toLowerCase() === safeOrderId.toLowerCase()) || null;
+          order = feedArr.find(matchesCodOrder) || null;
         } catch (_) {}
+      }
+      if (!order) {
+        for (const fieldName of ['orderId', 'id', 'orderNumber', 'trackingSlug']) {
+          if (order) break;
+          const vals = fieldName === 'trackingSlug' ? [cleanedInput] : candidateIds;
+          for (const v of vals) {
+            if (order) break;
+            const sq = {
+              from: [{ collectionId: 'orders' }],
+              where: { fieldFilter: { field: { fieldPath: fieldName }, op: 'EQUAL', value: { stringValue: String(v) } } },
+              limit: 1
+            };
+            for (const dbId of nutrolixCore.BOTH_DB_IDS) {
+              const hits = await nutrolixCore.firestoreRunQuery(sq, '', dbId).catch(() => []);
+              if (Array.isArray(hits) && hits[0]) {
+                order = hits[0];
+                break;
+              }
+            }
+          }
+        }
+      }
+      if (!order && !nutrolixCore.isFirestoreQuotaExhausted()) {
+        for (const dbId of nutrolixCore.BOTH_DB_IDS) {
+          if (order) break;
+          let pageToken = '';
+          let scanned = 0;
+          do {
+            const page = await nutrolixCore.firestoreListCollectionPaginated('orders', dbId, 200, pageToken).catch(() => ({ docs: [], nextPageToken: '' }));
+            const docs = Array.isArray(page.docs) ? page.docs : [];
+            scanned += docs.length;
+            const hit = docs.find(matchesCodOrder);
+            if (hit) { order = hit; break; }
+            pageToken = page.nextPageToken || '';
+          } while (pageToken && scanned < 600);
+        }
       }
       if (!order) {
         let orders = safeReadJson(ordersFile, []);
         if (!Array.isArray(orders)) orders = [];
-        order = orders.find(o => o.orderId === safeOrderId || o.id === safeOrderId) || null;
+        order = orders.find(matchesCodOrder) || null;
       }
       if (!order) {
         res.writeHead(404, htmlHeaders);
         res.end(renderCodNoticePage('Not Found', 'Order Not Found', `We could not find order #${safeOrderId}. Please check your order link or contact Nutrolix Support.`, 'Go to My Orders', '/orders.html', 'rose'));
         return;
       }
+      safeOrderId = String(order.orderId || order.id || safeOrderId).trim();
 
       const statusLow = String(order.status || '').toLowerCase();
       if (statusLow.includes('cancel') || statusLow.includes('reject')) {
@@ -7752,7 +7843,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (isOrderPaidStatus(order) || !isOrderCodMethod(order)) {
-        const paidAmt = Math.round(Number(order.grandTotal || order.total || 0)).toLocaleString('en-IN');
+        const paidAmt = Math.round(fast2smsWhatsapp.parseOrderAmountNumber(order)).toLocaleString('en-IN');
         res.writeHead(200, htmlHeaders);
         res.end(renderCodNoticePage('Payment Completed ✓', 'Already Paid!', `Payment of ₹${paidAmt} for Order #${safeOrderId} is already confirmed. Thank you for choosing Nutrolix!`, 'View Order', backHref, 'emerald'));
         return;
@@ -7773,7 +7864,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       // Authoritative Server-Side COD Payable Amount & PayU Signed Checkout Form
-      const numericAmount = Number(order.grandTotal || order.total || 0);
+      const numericAmount = fast2smsWhatsapp.parseOrderAmountNumber(order);
       if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
         res.writeHead(400, htmlHeaders);
         res.end(renderCodNoticePage('Amount Error', 'Unable to Prepare Payment', 'Order payable amount could not be verified. Please contact Nutrolix Support on WhatsApp.', 'View Order', backHref, 'rose'));
