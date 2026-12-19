@@ -779,10 +779,13 @@
   // Sync with authoritative system resetEpoch so purged customer/order caches clear cleanly across browsers & APKs
   (async function syncCustomerSystemResetEpoch() {
     try {
+      const lastCheckAt = Number(sessionStorage.getItem('nutrolix_reset_check_at') || 0);
+      if (lastCheckAt && (Date.now() - lastCheckAt) < 10 * 60 * 1000) return;
+      sessionStorage.setItem('nutrolix_reset_check_at', String(Date.now()));
       const host = window.NUTROLIX_API_HOST || '';
       const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const tid = ac ? setTimeout(() => ac.abort(), 4500) : null;
-      const res = await fetch(host + '/api/system/reset-state', ac ? { cache: 'no-store', signal: ac.signal } : { cache: 'no-store' })
+      const res = await fetch(host + '/api/system/reset-state', ac ? { signal: ac.signal } : {})
         .finally(() => { if (tid) clearTimeout(tid); });
       if (!res || !res.ok) return;
       const data = await res.json().catch(() => null);

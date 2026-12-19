@@ -64,7 +64,7 @@ window.CloudinaryService = {
   async hydrateSettings() {
     try {
       const host = this.getApiHost();
-      const res = await fetch(host + "/api/settings", { cache: "no-store" });
+      const res = await fetch(host + "/api/settings");
       if (!res || !res.ok) return null;
       const srv = await res.json();
       if (srv && (srv.cloudinaryCloudName || srv.cloudinaryPreset || srv.cloudinaryApiKey)) {

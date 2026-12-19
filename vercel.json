@@ -4,7 +4,7 @@
   "trailingSlash": false,
   "functions": {
     "api/index.js": {
-      "includeFiles": "public/**",
+      "includeFiles": "{public/*.html,public/data/*.json,public/assets/nutrolix-auth.js,public/assets/nutrolix-firebase.js}",
       "maxDuration": 30
     }
   },
@@ -63,7 +63,7 @@
     { "source": "/", "destination": "/api/index.js?__page=/" },
     { "source": "/shop", "destination": "/api/index.js?__page=/shop" },
     { "source": "/food", "destination": "/api/index.js?__page=/food" },
-    { "source": "/smart-food-kitchen", "destination": "/api/index.js?__page=/smart-food-kitchen" },
+    { "source": "/smart-food-kitchen", "destination": "/smart-food-kitchen.html" },
     { "source": "/products/(.*)", "destination": "/api/index.js?__page=/products/$1" },
     { "source": "/product", "destination": "/api/index.js?__page=/product" },
     { "source": "/blogs", "destination": "/api/index.js?__page=/blogs" },
@@ -71,16 +71,16 @@
     { "source": "/blogs/(.*)", "destination": "/api/index.js?__page=/blog/$1" },
     { "source": "/article", "destination": "/api/index.js?__page=/article" },
     { "source": "/article/(.*)", "destination": "/api/index.js?__page=/blog/$1" },
-    { "source": "/about", "destination": "/api/index.js?__page=/about" },
-    { "source": "/contact", "destination": "/api/index.js?__page=/contact" },
-    { "source": "/join-us", "destination": "/api/index.js?__page=/join-us" },
-    { "source": "/join-us/(.*)", "destination": "/api/index.js?__page=/join-us" },
-    { "source": "/faqs", "destination": "/api/index.js?__page=/faqs" },
-    { "source": "/privacy", "destination": "/api/index.js?__page=/privacy" },
-    { "source": "/terms", "destination": "/api/index.js?__page=/terms" },
-    { "source": "/refund", "destination": "/api/index.js?__page=/refund" },
-    { "source": "/shipping", "destination": "/api/index.js?__page=/shipping" },
-    { "source": "/cancellation", "destination": "/api/index.js?__page=/cancellation" },
+    { "source": "/about", "destination": "/about.html" },
+    { "source": "/contact", "destination": "/contact.html" },
+    { "source": "/join-us", "destination": "/join-us.html" },
+    { "source": "/join-us/(.*)", "destination": "/join-us.html" },
+    { "source": "/faqs", "destination": "/faqs.html" },
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/terms", "destination": "/terms.html" },
+    { "source": "/refund", "destination": "/refund.html" },
+    { "source": "/shipping", "destination": "/shipping.html" },
+    { "source": "/cancellation", "destination": "/cancellation.html" },
     { "source": "/admin", "destination": "/admin.html" },
     { "source": "/cart", "destination": "/cart.html" },
     { "source": "/checkout", "destination": "/cart.html" },
@@ -97,6 +97,12 @@
     { "source": "/firebase-messaging-sw.js", "destination": "/sw.js" }
   ],
   "headers": [
+    {
+      "source": "/(about|contact|faqs|privacy|terms|refund|shipping|cancellation|smart-food-kitchen|join-us)(\\.html)?",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=300, s-maxage=86400, stale-while-revalidate=604800" }
+      ]
+    },
     {
       "source": "/manifest\\.json",
       "headers": [

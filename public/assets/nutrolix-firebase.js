@@ -177,7 +177,7 @@
       const db = this.getDb();
       if (!db) return null;
       try {
-        return db.collection('orders').onSnapshot(
+        return db.collection('orders').limit(200).onSnapshot(
           snapshot => {
             const orders = [];
             snapshot.forEach(doc => {
@@ -205,7 +205,7 @@
       const db = this.getDb();
       if (!db || !uid) return null;
       try {
-        return db.collection('orders').where('uid', '==', uid).onSnapshot(
+        return db.collection('orders').where('uid', '==', uid).limit(50).onSnapshot(
           snapshot => {
             const orders = [];
             snapshot.forEach(doc => {
@@ -281,7 +281,7 @@
       const db = this.getDb();
       if (!db) return null;
       try {
-        return db.collection('users').onSnapshot(
+        return db.collection('users').limit(200).onSnapshot(
           snapshot => {
             const users = [];
             snapshot.forEach(doc => users.push({ id: doc.id, ...doc.data() }));
@@ -559,7 +559,7 @@
       const db = this.getDb();
       if (!db || !uid) return null;
       try {
-        return db.collection('users').doc(uid).collection('notifications').onSnapshot(
+        return db.collection('users').doc(uid).collection('notifications').limit(50).onSnapshot(
           snap => {
             const list = [];
             snap.forEach(doc => list.push({ id: doc.id, ...doc.data() }));

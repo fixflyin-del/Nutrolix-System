@@ -1116,7 +1116,7 @@
         const qs = new URLSearchParams();
         if (p.id) qs.set('productId', p.id);
         if (p.name) qs.set('productName', p.name);
-        const res = await fetch(host + '/api/product-reviews?' + qs.toString(), { cache: 'no-store' });
+        const res = await fetch(host + '/api/product-reviews?' + qs.toString());
         if (res.ok) {
           const remoteRevs = await res.json();
           if (Array.isArray(remoteRevs)) {

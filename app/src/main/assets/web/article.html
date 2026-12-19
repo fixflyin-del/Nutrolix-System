@@ -427,7 +427,7 @@
         let allBlogs = [];
         try {
           const host = window.NUTROLIX_API_HOST || '';
-          const res = await fetch(host + '/api/blogs', { cache: 'no-store' });
+          const res = await fetch(host + '/api/blogs');
           if (res.ok) allBlogs = await res.json();
         } catch (_) {}
 

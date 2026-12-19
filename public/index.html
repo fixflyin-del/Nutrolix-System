@@ -2047,7 +2047,7 @@
         try {
           const sep = url.includes('?') ? '&' : '?';
           const fetchUrl = attempt === 0 ? url : `${url}${sep}_r=${attempt}_${Date.now()}`;
-          const res = await fetch(fetchUrl, { cache: 'no-store', signal: ac.signal });
+          const res = await fetch(fetchUrl, attempt === 0 ? { signal: ac.signal } : { cache: 'no-store', signal: ac.signal });
           clearTimeout(tid);
           if (res && res.ok) {
             const json = await res.json();
@@ -2607,7 +2607,7 @@
       try {
         const blogAc = new AbortController();
         const blogTid = setTimeout(() => blogAc.abort(), 5000);
-        const res = await fetch(host + '/api/blogs', { cache: 'no-store', signal: blogAc.signal }).finally(() => clearTimeout(blogTid));
+        const res = await fetch(host + '/api/blogs', { signal: blogAc.signal }).finally(() => clearTimeout(blogTid));
         if (res.ok) blogs = await res.json();
       } catch (_) {}
 
@@ -3226,7 +3226,7 @@
         const host = window.NUTROLIX_API_HOST || '';
         const fetcher = typeof fetchJsonWithRetry === 'function'
           ? fetchJsonWithRetry(host + '/api/settings', { timeoutMs: 12000, retries: 2 })
-          : fetch(host + '/api/settings', { cache: 'no-store' }).then(res => res && res.ok ? res.json() : null);
+          : fetch(host + '/api/settings').then(res => res && res.ok ? res.json() : null);
 
         fetcher
           .then(data => {

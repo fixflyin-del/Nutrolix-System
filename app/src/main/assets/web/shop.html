@@ -672,7 +672,7 @@
         const tid = setTimeout(() => ac.abort(), timeoutMs);
         try {
           const sep = url.includes('?') ? '&' : '?';
-          const res = await fetch(i === 0 ? url : `${url}${sep}_r=${i}_${Date.now()}`, { cache: 'no-store', signal: ac.signal });
+          const res = await fetch(i === 0 ? url : `${url}${sep}_r=${i}_${Date.now()}`, i === 0 ? { signal: ac.signal } : { cache: 'no-store', signal: ac.signal });
           clearTimeout(tid);
           if (res && res.ok) {
             const data = await res.json();

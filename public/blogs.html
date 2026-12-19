@@ -246,7 +246,7 @@
         let blogs = [];
         try {
           const host = window.NUTROLIX_API_HOST || '';
-          const res = await fetch(host + '/api/blogs', { cache: 'no-store' });
+          const res = await fetch(host + '/api/blogs');
           if (res && res.ok) {
             const ct = res.headers.get('content-type') || '';
             if (ct.includes('application/json')) {

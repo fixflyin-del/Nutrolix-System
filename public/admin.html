@@ -4555,7 +4555,12 @@
 
     window.startActiveRingSilencePoller = function() {
       if (window._activeRingSilencePollTimer) return;
+      const startedAt = Date.now();
       const pollOnce = async () => {
+        if ((Date.now() - startedAt) > 180000) {
+          window.stopActiveRingSilencePoller();
+          return;
+        }
         const banner = document.getElementById('newOrderAlertBanner');
         const isWebBannerOpen = Boolean(banner && !banner.classList.contains('hidden'));
         if (!ringInterval && !isWebBannerOpen && !window._activeRingingOrderId) {
@@ -4571,7 +4576,7 @@
           }
         } catch (_) {}
       };
-      window._activeRingSilencePollTimer = setInterval(pollOnce, 2500);
+      window._activeRingSilencePollTimer = setInterval(pollOnce, 4000);
     };
 
     window.playNativeOrderAlarm = function(order) {
@@ -5105,8 +5110,9 @@
         };
 
         window.orderPollingTimer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden) return;
           window.checkLiveOrdersFeedDelta();
-        }, 30000);
+        }, 120000);
 
         document.addEventListener('visibilitychange', () => {
           if (!document.hidden) window.checkLiveOrdersFeedDelta(true);
@@ -10157,13 +10163,7 @@
         });
       }
 
-      // Live Firebase Firestore real-time subscription for Registered Users
-      if (window.NutrolixFirebase && typeof window.NutrolixFirebase.subscribeUsers === "function") {
-        window.NutrolixFirebase.subscribeUsers(users => {
-          window.liveUsersBucket.firestore = Array.isArray(users) ? users : [];
-          window.mergeAndRenderUsers();
-        });
-      }
+      // Users are loaded on demand via cached /api/users when the Users tab opens (prevents unbounded Firestore reads)
     };
 
     window.ensureAdminSessionToken = async function() {
@@ -10531,7 +10531,7 @@
       }
     };
 
-    // Quota-safe live sync: only refreshes every 30s while Payments tab is actively open (0 idle background reads)
+    // Quota-safe live sync: only refreshes every 90s while Payments tab is actively open (0 idle background reads)
     if (!window.__paymentLedgerLiveInterval) {
       window.__paymentLedgerLiveInterval = setInterval(() => {
         if (document.visibilityState !== 'visible') return;
@@ -10542,7 +10542,7 @@
         if (elapsed >= 90000) {
           window.loadPaymentLedger(false);
         }
-      }, 15000);
+      }, 30000);
     }
 
     // Also kick off an immediate initial live fetch once defined (fixes boot timing on fast WebViews)

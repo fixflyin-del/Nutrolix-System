@@ -6,6 +6,7 @@ import com.example.R
 import com.example.model.*
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 
@@ -477,7 +478,10 @@ class FirestoreService(
   // -------------------------------------------------------------
   fun listenToOrders(onUpdate: (List<Order>) -> Unit): ListenerRegistration? {
     val firestore = db ?: return null
-    return firestore.collection("orders").addSnapshotListener { snapshot, error ->
+    return firestore.collection("orders")
+      .orderBy("orderTimeMillis", Query.Direction.DESCENDING)
+      .limit(100)
+      .addSnapshotListener { snapshot, error ->
       if (error != null) {
         Log.w(TAG, "Listen orders failed", error)
         return@addSnapshotListener
@@ -641,7 +645,7 @@ class FirestoreService(
         System.currentTimeMillis()
       }
 
-      val snapshot = firestore.collection("orders").get().await()
+      val snapshot = firestore.collection("orders").limit(250).get().await()
       var count = 0
       val batch = firestore.batch()
 
@@ -689,7 +693,7 @@ class FirestoreService(
   // -------------------------------------------------------------
   fun listenToReviews(onUpdate: (List<ProductReview>) -> Unit): ListenerRegistration? {
     val firestore = db ?: return null
-    return firestore.collection("reviews").addSnapshotListener { snapshot, error ->
+    return firestore.collection("reviews").limit(100).addSnapshotListener { snapshot, error ->
       if (error != null) return@addSnapshotListener
       if (snapshot != null && !snapshot.isEmpty) {
         val list = snapshot.documents.mapNotNull { doc ->
@@ -743,7 +747,11 @@ class FirestoreService(
   suspend fun fetchOrders(): List<Order> {
     val firestore = db ?: return emptyList()
     return try {
-      val snapshot = firestore.collection("orders").get().await()
+      val snapshot = firestore.collection("orders")
+        .orderBy("orderTimeMillis", Query.Direction.DESCENDING)
+        .limit(150)
+        .get()
+        .await()
       snapshot.documents.mapNotNull { doc ->
         try {
           val statusStr = doc.getString("status") ?: "PLACED"

@@ -1609,7 +1609,7 @@
 
       try {
         const host = window.NUTROLIX_API_HOST || '';
-        const res = await fetch(host + '/api/food-categories', { cache: 'no-store' });
+        const res = await fetch(host + '/api/food-categories');
         if (res && res.ok) {
           const freshCats = await res.json();
           if (Array.isArray(freshCats) && freshCats.length) {
@@ -1876,7 +1876,7 @@
       try { cachedLocalRevs = JSON.parse(localStorage.getItem('nutrolix_product_reviews') || '[]'); } catch (_) {}
       renderModalReviews(cachedLocalRevs);
       const revHost = window.NUTROLIX_API_HOST || '';
-      fetch(revHost + '/api/product-reviews?productId=' + encodeURIComponent(dish.id || '') + '&productName=' + encodeURIComponent(dish.name || ''), { cache: 'no-store' })
+      fetch(revHost + '/api/product-reviews?productId=' + encodeURIComponent(dish.id || '') + '&productName=' + encodeURIComponent(dish.name || ''))
         .then(r => r && r.ok ? r.json() : null)
         .then(data => { if (Array.isArray(data)) renderModalReviews(data); })
         .catch(() => {});
@@ -2274,13 +2274,17 @@
       throw lastErr || new Error('Fetch failed');
     }
 
-    function syncLiveFoodStoreTiming() {
+    function syncLiveFoodStoreTiming(forceFresh = false) {
       const host = window.NUTROLIX_API_HOST || '';
       if (window.location.protocol === 'file:' && !host) {
         updateHealthyFoodTimingBanner();
         return;
       }
-      fetch(`${host}/api/settings?fresh=1&_t=${Date.now()}`, { cache: 'no-store' })
+      const nowMs = Date.now();
+      if (!forceFresh && window.__lastFoodTimingSyncAt && (nowMs - window.__lastFoodTimingSyncAt) < 60000) return;
+      window.__lastFoodTimingSyncAt = nowMs;
+      const url = forceFresh ? `${host}/api/settings?fresh=1&_t=${nowMs}` : `${host}/api/settings`;
+      fetch(url, forceFresh ? { cache: 'no-store' } : {})
         .then(r => r && r.ok ? r.json().catch(() => null) : null)
         .then(sData => {
           if (sData && typeof sData === 'object') {

@@ -90,7 +90,7 @@
 
   async function syncOrderReviewsFromServer() {
     try {
-      const res = await fetch(getApiHost() + '/api/product-reviews', { cache: 'no-store' });
+      const res = await fetch(getApiHost() + '/api/product-reviews');
       if (res.ok) {
         const revs = await res.json();
         if (Array.isArray(revs)) {
@@ -107,7 +107,7 @@
     if (!oid) return null;
     const cached = getStoredReviewForOrder(oid);
     try {
-      const res = await fetch(getApiHost() + '/api/product-reviews?orderId=' + encodeURIComponent(oid), { cache: 'no-store' });
+      const res = await fetch(getApiHost() + '/api/product-reviews?orderId=' + encodeURIComponent(oid));
       if (res.ok) {
         const revs = await res.json();
         if (Array.isArray(revs) && revs.length > 0) {
@@ -197,7 +197,7 @@
 
   async function fetchRemoteReviewState() {
     try {
-      const res = await fetch(getApiHost() + '/api/reviews/state', { cache: 'no-store' });
+      const res = await fetch(getApiHost() + '/api/reviews/state');
       if (res.ok) {
         const data = await res.json();
         if (data && typeof data === 'object') return data;

@@ -1108,7 +1108,7 @@
         window.selectOpportunityTab(activeTab, false);
 
         try {
-          const res = await fetch(`${getApiHost()}/api/business-opportunities`, { cache: 'no-store' });
+          const res = await fetch(`${getApiHost()}/api/business-opportunities`);
           const data = await res.json().catch(() => ({}));
           if (res.ok && data && data.success && data.config) {
             liveConfig = data.config;
